@@ -172,13 +172,63 @@ export async function revealInExplorer(path: string): Promise<void> {
   await invoke("reveal_in_explorer", { path });
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isValidProjectContext(value: unknown): value is SavedProjectDraft["context"] {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.appName === "string" &&
+    typeof value.appIdea === "string" &&
+    typeof value.targetPlatform === "string" &&
+    typeof value.primaryLanguage === "string" &&
+    (value.secondaryLanguage === undefined || typeof value.secondaryLanguage === "string") &&
+    typeof value.complexityTier === "string" &&
+    typeof value.authSecurity === "string" &&
+    (value.extraNotes === undefined || typeof value.extraNotes === "string")
+  );
+}
+
+function isValidBlueprintBundle(value: unknown): value is SavedProjectDraft["blueprints"] {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.specMd === "string" &&
+    typeof value.planMd === "string" &&
+    typeof value.tasksMd === "string" &&
+    typeof value.agentsMd === "string" &&
+    (value.designMd === undefined || value.designMd === null || typeof value.designMd === "string") &&
+    typeof value.stitchGlobalPrompt === "string" &&
+    isStringArray(value.stitchScreenPrompts)
+  );
+}
+
+function isValidSavedProjectDraft(value: unknown): value is SavedProjectDraft {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    value.id.trim().length > 0 &&
+    typeof value.name === "string" &&
+    typeof value.updatedAtMs === "number" &&
+    Number.isFinite(value.updatedAtMs) &&
+    (value.outputFolder === undefined || value.outputFolder === null || typeof value.outputFolder === "string") &&
+    isValidProjectContext(value.context) &&
+    isValidBlueprintBundle(value.blueprints) &&
+    (value.stitchSummary === undefined || value.stitchSummary === null || isRecord(value.stitchSummary))
+  );
+}
+
 function readBrowserFallbackDrafts(): SavedProjectDraft[] {
   try {
     const raw = window.localStorage.getItem(BROWSER_FALLBACK_DRAFTS_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.slice(0, MAX_SAVED_DRAFTS) as SavedProjectDraft[];
+    return parsed.filter(isValidSavedProjectDraft).slice(0, MAX_SAVED_DRAFTS);
   } catch {
     return [];
   }

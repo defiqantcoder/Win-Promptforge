@@ -7,8 +7,29 @@ use serde_json::{json, Value};
 
 use crate::commands::keyring_cmd::load_api_key_internal;
 
-const GEMINI_ENDPOINT: &str =
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/models";
+const DEFAULT_GEMINI_MODEL: &str = "gemini-3.5-flash-lite";
+
+fn is_valid_model_id(model: &str) -> bool {
+    !model.is_empty()
+        && model.len() <= 80
+        && model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
+}
+
+fn gemini_endpoint_for_model(override_model: Option<&str>) -> String {
+    let model = override_model
+        .map(str::trim)
+        .filter(|m| is_valid_model_id(m))
+        .unwrap_or(DEFAULT_GEMINI_MODEL);
+    format!("{GEMINI_API_BASE}/{model}:generateContent")
+}
+
+fn gemini_endpoint() -> String {
+    let env_model = std::env::var("PROMPTFORGE_GEMINI_MODEL").ok();
+    gemini_endpoint_for_model(env_model.as_deref())
+}
 
 const CONNECT_TIMEOUT_SECS: u64 = 15;
 const CLIENT_TIMEOUT_SECS: u64 = 75;
@@ -370,11 +391,12 @@ async fn call_gemini_structured(
         },
     };
 
+    let endpoint = gemini_endpoint();
     let client = http_client();
 
     for attempt in 0..=MAX_RETRIES {
         let send_result = client
-            .post(GEMINI_ENDPOINT)
+            .post(&endpoint)
             .timeout(request_timeout)
             .header("x-goog-api-key", &api_key)
             .json(&payload)
@@ -609,5 +631,25 @@ mod tests {
         let bundle: BlueprintBundle = serde_json::from_str(bp_json).unwrap();
         assert_eq!(bundle.spec_md, "# Spec");
         assert_eq!(bundle.stitch_screen_prompts.len(), 1);
+    }
+
+    #[test]
+    fn gemini_endpoint_validates_model_override() {
+        assert_eq!(
+            gemini_endpoint_for_model(None),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+        );
+        assert_eq!(
+            gemini_endpoint_for_model(Some("gemini-3.6-flash")),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent"
+        );
+        assert_eq!(
+            gemini_endpoint_for_model(Some("bad/model?key=leak")),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+        );
+        assert_eq!(
+            gemini_endpoint_for_model(Some("   ")),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+        );
     }
 }
