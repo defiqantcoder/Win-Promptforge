@@ -413,6 +413,21 @@ fn collect_fonts(text: &str, seen: &mut BTreeSet<String>, ordered: &mut Vec<Stri
         search_slice = &after[end..];
     }
 
+    // Inline CSS declarations, e.g. `:root { ...; font-family: "Space Grotesk", sans-serif; }`
+    let lower_text = text.to_ascii_lowercase();
+    let mut offset = 0;
+    while let Some(pos) = lower_text[offset..].find("font-family:") {
+        let start = offset + pos + "font-family:".len();
+        let rest = &text[start..];
+        let end = rest
+            .find(|c: char| c == ';' || c == '}' || c == '\n' || c == '<')
+            .unwrap_or(rest.len());
+        for part in rest[..end].split(',') {
+            push_clean_font(part, seen, ordered);
+        }
+        offset = start + end;
+    }
+
     for line in text.lines() {
         let trimmed = line.trim();
         let lower = trimmed.to_ascii_lowercase();
@@ -1162,9 +1177,10 @@ mod tests {
 
     #[test]
     fn parses_valid_stitch_archive_in_memory() {
-        let html = br#"<!doctype html><html><head><title>PromptForge — Main Shell</title>
+        let html = r#"<!doctype html><html><head><title>PromptForge — Main Shell</title>
         <style>:root { --bg-base: #0F0C1B; --accent: #A855F7; font-family: "Space Grotesk", sans-serif; border-radius: 10px; gap: 12px; }</style>
-        </head><body><section aria-label="Input Deck"><h1>Input Deck</h1></section></body></html>"#;
+        </head><body><section aria-label="Input Deck"><h1>Input Deck</h1></section></body></html>"#
+        .as_bytes();
         let zip_bytes = make_zip(&[("export/main_shell/code.html", html)]);
         let summary = parse_stitch_zip_bytes("export.zip", &zip_bytes).unwrap();
         assert_eq!(summary.screens.len(), 1);

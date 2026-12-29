@@ -5,6 +5,8 @@ on:
     branches: [main, master]
   push:
     branches-ignore: [main, master]
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -31,10 +33,13 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Run unit tests
+      - name: Typecheck TypeScript
+        run: npx tsc --noEmit
+
+      - name: Run frontend unit tests
         run: npm run test
 
-      - name: Typecheck & Vite build
+      - name: Build frontend dist for Tauri context
         run: npm run build
 
       - name: Setup Rust toolchain
@@ -72,8 +77,12 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Build frontend dist
-        run: npm run build
+      - name: Run production frontend build
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          npm run build 2>&1 | tee build-logs/frontend-build.log
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -89,20 +98,44 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
-      - name: Run cargo check
-        working-directory: src-tauri
-        run: cargo check
+      - name: Verify Rust build (cargo check)
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          (cd src-tauri && cargo check --all-targets) 2>&1 | tee build-logs/cargo-check.log
 
-      - name: Upload frontend dist artifact
-        if: always()
+      - name: Build Windows Tauri release bundle (release tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          npm run tauri build 2>&1 | tee build-logs/tauri-build.log
+
+      - name: Upload build logs on failure
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: promptforge-dist
-          path: dist/
+          name: promptforge-build-logs-${{ github.run_id }}
+          path: build-logs/
+          if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload release artifacts on release tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: promptforge-release-${{ github.ref_name }}
+          path: |
+            dist/
+            src-tauri/target/release/bundle/
+            build-logs/
+          if-no-files-found: warn
+          retention-days: 14
+
   security-hygiene:
-    name: Secret & Hygiene Scan
+    name: Security & Repo Hygiene
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -110,40 +143,158 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Scan for leaked secrets or .env files
+      - name: Check .env files, lockfiles, secrets, and unsafe frontend patterns
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git ls-files | grep -E '(^|/)\.env($|\.)'; then
-            echo "ERROR: .env file tracked in git!"
-            exit 1
+          set -euo pipefail
+          failed=0
+
+          echo "::group::1. Checking for tracked .env or credential files"
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '(^|/)\.env\.example$'; then
+            echo "::error::Tracked .env file detected in git!"
+            failed=1
           fi
+          if git ls-files | grep -iE '\.(pem|p12|pfx|key)$'; then
+            echo "::error::Tracked private key or certificate file detected!"
+            failed=1
+          fi
+          echo "::endgroup::"
+
+          echo "::group::2. Verifying lockfile presence"
+          for lockfile in package-lock.json src-tauri/Cargo.lock; do
+            if [ ! -f "$lockfile" ]; then
+              echo "::error::Missing required lockfile: $lockfile"
+              failed=1
+            fi
+          done
+          echo "::endgroup::"
+
+          echo "::group::3. Scanning repository for leaked secrets"
           if git grep -nE 'AIza[0-9A-Za-z_-]{20,}' -- ':!src-tauri/src/commands/gemini_cmd.rs'; then
-            echo "ERROR: Potential Google API key detected!"
+            echo "::error::Potential Google/Gemini API key detected!"
+            failed=1
+          fi
+          if git grep -nE '(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)' -- ':!.github/workflows/ci-cd.yml'; then
+            echo "::error::Potential secret token or private key detected!"
+            failed=1
+          fi
+          echo "::endgroup::"
+
+          echo "::group::4. Scanning git diff for newly introduced secret patterns"
+          BASE_REF=""
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then
+            BASE_REF="$PR_BASE_SHA"
+          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            BASE_REF="HEAD~1"
+          fi
+          if [ -n "$BASE_REF" ]; then
+            DIFF_MATCHES=$(git diff -U0 "$BASE_REF"...HEAD -- ':!src-tauri/src/commands/gemini_cmd.rs' ':!.github/workflows/ci-cd.yml' \
+              | grep -E '^\+[^+]' \
+              | grep -E 'AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----' || true)
+            if [ -n "$DIFF_MATCHES" ]; then
+              echo "::error::Potential secret introduced in git diff!"
+              failed=1
+            fi
+          fi
+          echo "::endgroup::"
+
+          echo "::group::5. Enforcing PromptForge frontend API-key vault rules"
+          if git grep -nEi 'x-goog-api-key' -- 'src/'; then
+            echo "::error::Frontend code in src/ must never send x-goog-api-key directly!"
+            failed=1
+          fi
+          if git grep -nEi 'localStorage\.(setItem|getItem)\([^)]*(api[_-]?key|gemini[_-]?key)' -- 'src/'; then
+            echo "::error::Frontend code in src/ must never store API keys in localStorage!"
+            failed=1
+          fi
+          echo "::endgroup::"
+
+          if [ "$failed" -ne 0 ]; then
             exit 1
           fi
-          echo "Security hygiene check passed."
+          echo "Security & repo hygiene scan passed."
 
   pr-summary:
     name: PR Verification Summary
-    if: github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request'
     needs: [lint-and-test, build-artifacts, security-hygiene]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
     steps:
-      - name: Post PR summary
+      - name: Summarize CI results & upsert PR comment
         uses: actions/github-script@v7
+        env:
+          LINT_AND_TEST_RESULT: ${{ needs.lint-and-test.result }}
+          BUILD_ARTIFACTS_RESULT: ${{ needs.build-artifacts.result }}
+          SECURITY_HYGIENE_RESULT: ${{ needs.security-hygiene.result }}
         with:
           script: |
+            const fs = require("fs");
+            const marker = "<!-- promptforge-ci-summary -->";
+            const badge = (status) => {
+              if (status === "success") return "✅ Passed";
+              if (status === "failure") return "❌ Failed";
+              if (status === "skipped") return "⏭️ Skipped";
+              if (status === "cancelled") return "⚪ Cancelled";
+              return `⚠️ ${status || "unknown"}`;
+            };
+
+            const lintResult = process.env.LINT_AND_TEST_RESULT;
+            const buildResult = process.env.BUILD_ARTIFACTS_RESULT;
+            const secResult = process.env.SECURITY_HYGIENE_RESULT;
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+
             const body = [
-              "### PromptForge CI/CD Summary",
-              "- **lint-and-test:** `npm run test`, `npm run build`, `cargo test --lib` — Passed",
-              "- **build-artifacts:** `cargo check` + `dist/` artifact upload — Passed",
-              "- **security-hygiene:** Secret & `.env` scan — Passed"
+              marker,
+              "### PromptForge CI/CD Verification Summary",
+              "",
+              "| Check | Scope | Result |",
+              "| --- | --- | --- |",
+              `| \`lint-and-test\` | \`npm ci\`, \`tsc --noEmit\`, \`npm run test\`, \`npm run build\`, \`cargo test --lib\` | ${badge(lintResult)} |`,
+              `| \`build-artifacts\` | Production \`npm run build\`, \`cargo check --all-targets\`, logs/release artifacts | ${badge(buildResult)} |`,
+              `| \`security-hygiene\` | Secret scan, \`.env\`/lockfile checks, frontend vault rules | ${badge(secResult)} |`,
+              "",
+              `[View full workflow run](${runUrl}) · Commit \`${context.sha.slice(0, 7)}\``
             ].join("\n");
-            await github.rest.issues.createComment({
+
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${body}\n`);
+            }
+
+            const pr = context.payload.pull_request;
+            const isSameRepo = pr?.head?.repo?.full_name === context.payload.repository?.full_name;
+            if (!isSameRepo) {
+              core.info("Skipping PR comment on fork pull request; summary written to job summary.");
+              return;
+            }
+
+            const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body
+              per_page: 100
             });
+            const existing = comments.find(
+              (c) => c.user?.type === "Bot" && typeof c.body === "string" && c.body.includes(marker)
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body
+              });
+            }
