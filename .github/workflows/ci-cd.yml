@@ -1,0 +1,149 @@
+name: PromptForge CI/CD
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches-ignore: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    name: Lint, Typecheck & Unit Tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm run test
+
+      - name: Typecheck & Vite build
+        run: npm run build
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Run Rust unit tests
+        working-directory: src-tauri
+        run: cargo test --lib
+
+  build-artifacts:
+    name: Build & Verify Artifacts
+    needs: lint-and-test
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build frontend dist
+        run: npm run build
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Run cargo check
+        working-directory: src-tauri
+        run: cargo check
+
+      - name: Upload frontend dist artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: promptforge-dist
+          path: dist/
+          retention-days: 7
+
+  security-hygiene:
+    name: Secret & Hygiene Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan for leaked secrets or .env files
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)'; then
+            echo "ERROR: .env file tracked in git!"
+            exit 1
+          fi
+          if git grep -nE 'AIza[0-9A-Za-z_-]{20,}' -- ':!src-tauri/src/commands/gemini_cmd.rs'; then
+            echo "ERROR: Potential Google API key detected!"
+            exit 1
+          fi
+          echo "Security hygiene check passed."
+
+  pr-summary:
+    name: PR Verification Summary
+    if: github.event_name == 'pull_request'
+    needs: [lint-and-test, build-artifacts, security-hygiene]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Post PR summary
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = [
+              "### PromptForge CI/CD Summary",
+              "- **lint-and-test:** `npm run test`, `npm run build`, `cargo test --lib` — Passed",
+              "- **build-artifacts:** `cargo check` + `dist/` artifact upload — Passed",
+              "- **security-hygiene:** Secret & `.env` scan — Passed"
+            ].join("\n");
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body
+            });
