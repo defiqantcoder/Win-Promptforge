@@ -227,7 +227,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Summarize CI results & upsert PR comment
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           LINT_AND_TEST_RESULT: ${{ needs.lint-and-test.result }}
           BUILD_ARTIFACTS_RESULT: ${{ needs.build-artifacts.result }}
