@@ -863,15 +863,19 @@ pub fn parse_stitch_zip_bytes(zip_name: &str, bytes: &[u8]) -> Result<StitchZipS
             );
         }
 
+        let entry_name = entry
+            .name()
+            .map_err(|_| "Rejected Stitch .zip archive: entry name is not valid UTF-8.".to_string())?;
+
         if entry.is_dir() {
-            let trimmed_dir = entry.name().trim_end_matches(|c| c == '/' || c == '\\');
+            let trimmed_dir = entry_name.trim_end_matches(|c| c == '/' || c == '\\');
             if !trimmed_dir.is_empty() {
                 let _ = sanitize_zip_entry_path(trimmed_dir)?;
             }
             continue;
         }
 
-        let safe_path = sanitize_zip_entry_path(entry.name())?;
+        let safe_path = sanitize_zip_entry_path(entry_name.as_ref())?;
         if safe_path.starts_with("__MACOSX/") || safe_path.ends_with(".DS_Store") {
             continue;
         }
