@@ -5,8 +5,6 @@ on:
     branches: [main, master]
   push:
     branches-ignore: [main, master]
-    tags:
-      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -105,34 +103,15 @@ jobs:
           mkdir -p build-logs
           (cd src-tauri && cargo check --all-targets) 2>&1 | tee build-logs/cargo-check.log
 
-      - name: Build Windows Tauri release bundle (release tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: |
-          set -o pipefail
-          mkdir -p build-logs
-          npm run tauri build 2>&1 | tee build-logs/tauri-build.log
-
       - name: Upload build logs on failure
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: promptforge-build-logs-${{ github.run_id }}
           path: build-logs/
           if-no-files-found: ignore
           retention-days: 7
-
-      - name: Upload release artifacts on release tags
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-artifact@v4
-        with:
-          name: promptforge-release-${{ github.ref_name }}
-          path: |
-            dist/
-            src-tauri/target/release/bundle/
-            build-logs/
-          if-no-files-found: warn
-          retention-days: 14
 
   security-hygiene:
     name: Security & Repo Hygiene
@@ -256,7 +235,7 @@ jobs:
               "| Check | Scope | Result |",
               "| --- | --- | --- |",
               `| \`lint-and-test\` | \`npm ci\`, \`tsc --noEmit\`, \`npm run test\`, \`npm run build\`, \`cargo test --lib\` | ${badge(lintResult)} |`,
-              `| \`build-artifacts\` | Production \`npm run build\`, \`cargo check --all-targets\`, logs/release artifacts | ${badge(buildResult)} |`,
+              `| \`build-artifacts\` | Production \`npm run build\`, \`cargo check --all-targets\`, build logs on failure | ${badge(buildResult)} |`,
               `| \`security-hygiene\` | Secret scan, \`.env\`/lockfile checks, frontend vault rules | ${badge(secResult)} |`,
               "",
               `[View full workflow run](${runUrl}) · Commit \`${context.sha.slice(0, 7)}\``

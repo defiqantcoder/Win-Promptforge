@@ -17,28 +17,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  codeql:
-    name: CodeQL (${{ matrix.language }})
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [javascript-typescript, rust, actions]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: github/codeql-action/init@v3
-        with:
-          languages: ${{ matrix.language }}
-          build-mode: none
-          queries: security-extended
-      - uses: github/codeql-action/analyze@v3
-        with:
-          category: "/language:${{ matrix.language }}"
-
   gitleaks:
     name: Secret Scan (gitleaks)
     runs-on: ubuntu-latest
@@ -69,23 +47,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo-audit binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ runner.os }}-v1
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
+        run: |
+          if ! command -v cargo-audit >/dev/null 2>&1; then
+            cargo install cargo-audit --locked
+          fi
       - name: Run cargo audit
         working-directory: src-tauri
-        # Tauri pulls in unmaintained GTK3 bindings on Linux; only fail on real vulnerabilities.
+        # Tauri pulls in unmaintained GTK3/zbus bindings on Linux; only fail on real vulnerabilities, unsoundness, or yanked crates.
         run: cargo audit --deny unsound --deny yanked
 
-  dependency-review:
-    name: Dependency Review
-    if: github.event_name == 'pull_request'
+  semgrep:
+    name: SAST (Semgrep)
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: high
-          comment-summary-in-pr: on-failure
+      - name: Run Semgrep security scan
+        run: |
+          python3 -m pip install --quiet semgrep
+          semgrep scan \
+            --config p/security-audit \
+            --config p/secrets \
+            --config p/owasp-top-ten \
+            --exclude 'node_modules' \
+            --exclude 'dist' \
+            --exclude 'src-tauri/target' \
+            --error
