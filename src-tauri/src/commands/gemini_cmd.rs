@@ -598,14 +598,14 @@ mod tests {
         assert_eq!(parsed.context_used.len(), 2);
         assert_eq!(parsed.trade_offs.len(), 1);
 
-        let bp_json = r#"{
+        let bp_json = r##"{
             "specMd": "# Spec",
             "planMd": "# Plan",
             "tasksMd": "# Tasks",
             "agentsMd": "# Agents",
             "stitchGlobalPrompt": "Purple Glass",
             "stitchScreenPrompts": ["Main — Shell"]
-        }"#;
+        }"##;
         let bundle: BlueprintBundle = serde_json::from_str(bp_json).unwrap();
         assert_eq!(bundle.spec_md, "# Spec");
         assert_eq!(bundle.stitch_screen_prompts.len(), 1);

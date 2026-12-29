@@ -483,7 +483,7 @@ fn read_bounded_json_drafts(file_path: &Path) -> Result<Vec<SavedProjectDraft>, 
         .open(file_path)
         .map_err(|_| "Could not open draft store.".to_string())?;
     let mut buf = Vec::with_capacity(meta.len() as usize);
-    f.by_ref()
+    std::io::Read::by_ref(&mut f)
         .take(MAX_DRAFT_STORE_BYTES + 1)
         .read_to_end(&mut buf)
         .map_err(|_| "Could not read draft store.".to_string())?;

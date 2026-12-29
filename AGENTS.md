@@ -22,8 +22,13 @@
 - Confirm builds pass with `npm run tauri build` (or `cargo check` inside `src-tauri`) after backend changes.
 
 ## Jules-Style Automated Checks
-The following verification commands are **mandatory before reporting a task complete**:
-- `npm run test` — Runs the TypeScript/Node unit tests (`src/lib/diffState.test.ts`).
-- `npm run build` — Runs `tsc && vite build` to verify zero TypeScript errors and clean bundle output.
-- `cargo check` (inside `src-tauri`) — Verifies Rust types, Tauri IPC handlers, and zero compiler warnings.
+The following verification commands are **mandatory before reporting a task complete** (run in order; `npm run build` must precede Rust checks so `dist/` exists for Tauri context generation):
+
+- `npm run test` — Runs the Node/TypeScript unit test suite (`node --test src/lib/diffState.test.ts`).
+- `npx tsc --noEmit` — Runs strict TypeScript typechecking across `src/`.
+- `npm run build` — Runs `tsc && vite build` to verify zero TypeScript errors and clean production bundle output.
+- `cargo check` (inside `src-tauri`) — Verifies Rust types, Tauri v2 IPC commands, and zero compiler warnings.
 - `cargo test --lib` (inside `src-tauri`) — Runs Rust unit tests for `gemini_cmd.rs`, `stitch_zip_cmd.rs`, and `fs_cmd.rs`.
+- `npm run tauri build` — Required for release, capability, or packaging changes to verify the full Windows bundle.
+
+Before finishing, always inspect `git status --short` and `git diff` to verify zero leaked secrets, no `.env` or credential files staged, and no unintended changes.

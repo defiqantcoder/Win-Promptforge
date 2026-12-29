@@ -1162,9 +1162,10 @@ mod tests {
 
     #[test]
     fn parses_valid_stitch_archive_in_memory() {
-        let html = br#"<!doctype html><html><head><title>PromptForge — Main Shell</title>
+        let html = r#"<!doctype html><html><head><title>PromptForge — Main Shell</title>
         <style>:root { --bg-base: #0F0C1B; --accent: #A855F7; font-family: "Space Grotesk", sans-serif; border-radius: 10px; gap: 12px; }</style>
-        </head><body><section aria-label="Input Deck"><h1>Input Deck</h1></section></body></html>"#;
+        </head><body><section aria-label="Input Deck"><h1>Input Deck</h1></section></body></html>"#
+        .as_bytes();
         let zip_bytes = make_zip(&[("export/main_shell/code.html", html)]);
         let summary = parse_stitch_zip_bytes("export.zip", &zip_bytes).unwrap();
         assert_eq!(summary.screens.len(), 1);
