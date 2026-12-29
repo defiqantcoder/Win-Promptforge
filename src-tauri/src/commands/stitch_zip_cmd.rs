@@ -413,6 +413,21 @@ fn collect_fonts(text: &str, seen: &mut BTreeSet<String>, ordered: &mut Vec<Stri
         search_slice = &after[end..];
     }
 
+    // Inline CSS declarations, e.g. `:root { ...; font-family: "Space Grotesk", sans-serif; }`
+    let lower_text = text.to_ascii_lowercase();
+    let mut offset = 0;
+    while let Some(pos) = lower_text[offset..].find("font-family:") {
+        let start = offset + pos + "font-family:".len();
+        let rest = &text[start..];
+        let end = rest
+            .find(|c: char| c == ';' || c == '}' || c == '\n' || c == '<')
+            .unwrap_or(rest.len());
+        for part in rest[..end].split(',') {
+            push_clean_font(part, seen, ordered);
+        }
+        offset = start + end;
+    }
+
     for line in text.lines() {
         let trimmed = line.trim();
         let lower = trimmed.to_ascii_lowercase();
