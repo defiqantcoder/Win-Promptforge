@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
+  AiProviderConfig,
   BlueprintBundle,
   ExpandFieldRequest,
   ExpandFieldResponse,
@@ -16,6 +17,9 @@ import type {
 
 const BROWSER_FALLBACK_DRAFTS_KEY = "promptforge.browserDraftsFallback.v1";
 const MAX_SAVED_DRAFTS = 20;
+
+export const DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434";
+export const DEFAULT_OLLAMA_MODEL = "llama3.2";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -52,6 +56,13 @@ export async function deleteApiKey(): Promise<void> {
   await invoke("delete_api_key");
 }
 
+export async function listOllamaModels(baseUrl?: string): Promise<string[]> {
+  if (!isTauriRuntime()) {
+    throw new Error("Listing local Ollama models requires the PromptForge desktop runtime.");
+  }
+  return invoke<string[]>("list_ollama_models", { baseUrl: baseUrl ?? null });
+}
+
 export async function expandField(request: ExpandFieldRequest): Promise<ExpandFieldResponse> {
   if (!isTauriRuntime()) {
     throw new Error("AI expansion requires the PromptForge desktop runtime.");
@@ -59,11 +70,17 @@ export async function expandField(request: ExpandFieldRequest): Promise<ExpandFi
   return invoke<ExpandFieldResponse>("expand_field", { request });
 }
 
-export async function generateBlueprints(context: ProjectContext): Promise<BlueprintBundle> {
+export async function generateBlueprints(
+  context: ProjectContext,
+  aiConfig?: AiProviderConfig
+): Promise<BlueprintBundle> {
   if (!isTauriRuntime()) {
     throw new Error("Blueprint generation requires the PromptForge desktop runtime.");
   }
-  return invoke<BlueprintBundle>("generate_blueprints", { context });
+  return invoke<BlueprintBundle>("generate_blueprints", {
+    context,
+    aiConfig: aiConfig ?? null,
+  });
 }
 
 export async function pickStitchZipFile(): Promise<string | null> {

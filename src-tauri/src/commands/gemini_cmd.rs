@@ -9,6 +9,11 @@ use crate::commands::keyring_cmd::load_api_key_internal;
 
 const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const DEFAULT_GEMINI_MODEL: &str = "gemini-3.5-flash-lite";
+const DEFAULT_OLLAMA_BASE_URL: &str = "http://localhost:11434";
+const DEFAULT_OLLAMA_MODEL: &str = "llama3.2";
+const OLLAMA_EXPAND_TIMEOUT_SECS: u64 = 120;
+const OLLAMA_BLUEPRINTS_TIMEOUT_SECS: u64 = 180;
+const OLLAMA_TAGS_TIMEOUT_SECS: u64 = 10;
 
 fn is_valid_model_id(model: &str) -> bool {
     !model.is_empty()
@@ -16,6 +21,39 @@ fn is_valid_model_id(model: &str) -> bool {
         && model
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
+}
+
+fn is_valid_ollama_model(model: &str) -> bool {
+    !model.is_empty()
+        && model.len() <= 120
+        && model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b':' | b'/'))
+}
+
+fn normalize_ollama_base_url(raw: Option<&str>) -> Result<String, String> {
+    let trimmed = raw.map(str::trim).unwrap_or("");
+    let candidate = if trimmed.is_empty() {
+        DEFAULT_OLLAMA_BASE_URL
+    } else {
+        trimmed
+    };
+    let parsed = reqwest::Url::parse(candidate).map_err(|_| {
+        "Invalid Ollama Base URL. Use a valid URL such as http://localhost:11434.".to_string()
+    })?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Ollama Base URL must start with http:// or https://.".to_string());
+    }
+    if parsed.host_str().is_none() {
+        return Err("Ollama Base URL must include a hostname (e.g. localhost:11434).".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Ollama Base URL must not contain embedded credentials.".to_string());
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("Ollama Base URL must not contain query parameters or fragments.".to_string());
+    }
+    Ok(candidate.trim_end_matches('/').to_string())
 }
 
 fn gemini_endpoint_for_model(override_model: Option<&str>) -> String {
@@ -29,6 +67,23 @@ fn gemini_endpoint_for_model(override_model: Option<&str>) -> String {
 fn gemini_endpoint() -> String {
     let env_model = std::env::var("PROMPTFORGE_GEMINI_MODEL").ok();
     gemini_endpoint_for_model(env_model.as_deref())
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AiProvider {
+    #[default]
+    Gemini,
+    Ollama,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderConfig {
+    #[serde(default)]
+    pub provider: AiProvider,
+    pub ollama_base_url: Option<String>,
+    pub ollama_model: Option<String>,
 }
 
 const CONNECT_TIMEOUT_SECS: u64 = 15;
@@ -73,6 +128,8 @@ pub struct ExpandFieldRequest {
     pub field_name: String,
     pub current_value: String,
     pub context: ProjectContext,
+    #[serde(default)]
+    pub ai_config: Option<AiProviderConfig>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -464,6 +521,180 @@ async fn call_gemini_structured(
     ))
 }
 
+#[derive(Deserialize)]
+struct OllamaGenerateResponse {
+    response: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OllamaTagsResponse {
+    models: Option<Vec<OllamaTagEntry>>,
+}
+
+#[derive(Deserialize)]
+struct OllamaTagEntry {
+    name: String,
+}
+
+fn resolve_ollama_model(raw: Option<&str>) -> Result<String, String> {
+    let trimmed = raw.map(str::trim).unwrap_or("");
+    let model = if trimmed.is_empty() {
+        DEFAULT_OLLAMA_MODEL
+    } else {
+        trimmed
+    };
+    if !is_valid_ollama_model(model) {
+        return Err(
+            "Invalid Ollama model name. Use letters, numbers, '-', '_', '.', ':', or '/'."
+                .to_string(),
+        );
+    }
+    Ok(model.to_string())
+}
+
+async fn call_ollama_structured(
+    prompt: String,
+    temperature: f32,
+    response_schema: Value,
+    request_timeout: Duration,
+    base_url: Option<&str>,
+    model: Option<&str>,
+) -> Result<String, String> {
+    let normalized_base = normalize_ollama_base_url(base_url)?;
+    let resolved_model = resolve_ollama_model(model)?;
+    let endpoint = format!("{normalized_base}/api/generate");
+
+    let payload = json!({
+        "model": resolved_model,
+        "prompt": prompt,
+        "stream": false,
+        "format": response_schema,
+        "options": {
+            "temperature": temperature
+        }
+    });
+
+    let response = http_client()
+        .post(&endpoint)
+        .timeout(request_timeout)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|err| {
+            if err.is_timeout() {
+                "Ollama request timed out. Larger local models may need more time or a smaller model."
+                    .to_string()
+            } else if err.is_connect() {
+                format!(
+                    "Could not reach Ollama at {normalized_base}. Make sure Ollama is running locally."
+                )
+            } else {
+                "Could not complete the request to Ollama.".to_string()
+            }
+        })?;
+
+    let status = response.status();
+    if !status.is_success() {
+        let body_err = response
+            .json::<OllamaGenerateResponse>()
+            .await
+            .ok()
+            .and_then(|b| b.error);
+        if status == StatusCode::NOT_FOUND {
+            return Err(format!(
+                "Ollama model '{resolved_model}' was not found. Pull it with: ollama pull {resolved_model}"
+            ));
+        }
+        return Err(match body_err {
+            Some(msg) if !msg.trim().is_empty() => format!("Ollama error: {}", msg.trim()),
+            _ => format!("Ollama returned HTTP {}.", status.as_u16()),
+        });
+    }
+
+    let parsed: OllamaGenerateResponse = response
+        .json()
+        .await
+        .map_err(|_| "Ollama returned an unreadable response format.".to_string())?;
+
+    let text = parsed
+        .response
+        .filter(|t| !t.trim().is_empty())
+        .ok_or_else(|| "Ollama returned an empty response. Please try again.".to_string())?;
+
+    Ok(strip_code_fences(&text).to_string())
+}
+
+async fn call_ai_structured(
+    prompt: String,
+    temperature: f32,
+    response_schema: Value,
+    gemini_timeout: Duration,
+    ollama_timeout: Duration,
+    ai_config: Option<&AiProviderConfig>,
+) -> Result<(String, &'static str), String> {
+    if let Some(cfg) = ai_config {
+        if cfg.provider == AiProvider::Ollama {
+            let text = call_ollama_structured(
+                prompt,
+                temperature,
+                response_schema,
+                ollama_timeout,
+                cfg.ollama_base_url.as_deref(),
+                cfg.ollama_model.as_deref(),
+            )
+            .await?;
+            return Ok((text, "Ollama"));
+        }
+    }
+    let text = call_gemini_structured(prompt, temperature, response_schema, gemini_timeout).await?;
+    Ok((text, "Gemini"))
+}
+
+#[tauri::command]
+pub async fn list_ollama_models(base_url: Option<String>) -> Result<Vec<String>, String> {
+    let normalized_base = normalize_ollama_base_url(base_url.as_deref())?;
+    let endpoint = format!("{normalized_base}/api/tags");
+
+    let response = http_client()
+        .get(&endpoint)
+        .timeout(Duration::from_secs(OLLAMA_TAGS_TIMEOUT_SECS))
+        .send()
+        .await
+        .map_err(|err| {
+            if err.is_connect() {
+                format!(
+                    "Could not reach Ollama at {normalized_base}. Make sure Ollama is running locally."
+                )
+            } else {
+                "Failed to fetch installed models from Ollama.".to_string()
+            }
+        })?;
+
+    if !response.status().is_success() {
+        return Err(format!(
+            "Ollama returned HTTP {} when listing models.",
+            response.status().as_u16()
+        ));
+    }
+
+    let parsed: OllamaTagsResponse = response
+        .json()
+        .await
+        .map_err(|_| "Ollama returned an unreadable model list.".to_string())?;
+
+    let mut names: Vec<String> = parsed
+        .models
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| m.name.trim().to_string())
+        .filter(|n| !n.is_empty())
+        .collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
 #[tauri::command]
 pub async fn expand_field(request: ExpandFieldRequest) -> Result<ExpandFieldResponse, String> {
     let field_name = request.field_name.trim();
@@ -487,21 +718,23 @@ pub async fn expand_field(request: ExpandFieldRequest) -> Result<ExpandFieldResp
         current = request.current_value.trim(),
     );
 
-    let raw_json = call_gemini_structured(
+    let (raw_json, provider_label) = call_ai_structured(
         prompt,
         0.35,
         expand_field_response_schema(),
         Duration::from_secs(EXPAND_REQUEST_TIMEOUT_SECS),
+        Duration::from_secs(OLLAMA_EXPAND_TIMEOUT_SECS),
+        request.ai_config.as_ref(),
     )
     .await?;
 
     let parsed: ExpandSchemaPayload = serde_json::from_str(&raw_json).map_err(|_| {
-        "Gemini returned malformed JSON for field expansion. Please try again.".to_string()
+        format!("{provider_label} returned malformed JSON for field expansion. Please try again.")
     })?;
 
     let expanded_text = parsed.expanded_text.trim().to_string();
     if expanded_text.is_empty() {
-        return Err("Gemini returned an empty field expansion.".to_string());
+        return Err(format!("{provider_label} returned an empty field expansion."));
     }
 
     let context_used: Vec<String> = parsed
@@ -532,7 +765,10 @@ pub async fn expand_field(request: ExpandFieldRequest) -> Result<ExpandFieldResp
 }
 
 #[tauri::command]
-pub async fn generate_blueprints(context: ProjectContext) -> Result<BlueprintBundle, String> {
+pub async fn generate_blueprints(
+    context: ProjectContext,
+    #[allow(non_snake_case)] ai_config: Option<AiProviderConfig>,
+) -> Result<BlueprintBundle, String> {
     if context.app_name.trim().is_empty() {
         return Err("Please enter an Application Name before generating blueprints.".to_string());
     }
@@ -547,17 +783,20 @@ pub async fn generate_blueprints(context: ProjectContext) -> Result<BlueprintBun
         context = format_context_block(&context),
     );
 
-    let raw_json = call_gemini_structured(
+    let (raw_json, provider_label) = call_ai_structured(
         prompt,
         0.3,
         blueprints_response_schema(),
         Duration::from_secs(BLUEPRINTS_REQUEST_TIMEOUT_SECS),
+        Duration::from_secs(OLLAMA_BLUEPRINTS_TIMEOUT_SECS),
+        ai_config.as_ref(),
     )
     .await?;
 
     let bundle: BlueprintBundle = serde_json::from_str(&raw_json).map_err(|_| {
-        "Gemini returned malformed blueprint JSON. Try regenerating with a clearer prompt."
-            .to_string()
+        format!(
+            "{provider_label} returned malformed blueprint JSON. Try regenerating with a clearer prompt."
+        )
     })?;
 
     if bundle.spec_md.trim().is_empty()
@@ -565,7 +804,9 @@ pub async fn generate_blueprints(context: ProjectContext) -> Result<BlueprintBun
         || bundle.tasks_md.trim().is_empty()
         || bundle.agents_md.trim().is_empty()
     {
-        return Err("Gemini returned an incomplete blueprint suite. Please try again.".to_string());
+        return Err(format!(
+            "{provider_label} returned an incomplete blueprint suite. Please try again."
+        ));
     }
 
     Ok(bundle)
@@ -651,5 +892,27 @@ mod tests {
             gemini_endpoint_for_model(Some("   ")),
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
         );
+    }
+
+    #[test]
+    fn ollama_base_url_and_model_validation() {
+        assert_eq!(
+            normalize_ollama_base_url(None).unwrap(),
+            "http://localhost:11434"
+        );
+        assert_eq!(
+            normalize_ollama_base_url(Some("http://127.0.0.1:11434/")).unwrap(),
+            "http://127.0.0.1:11434"
+        );
+        assert!(normalize_ollama_base_url(Some("file:///etc/passwd")).is_err());
+        assert!(normalize_ollama_base_url(Some("http://user:pass@localhost:11434")).is_err());
+        assert!(normalize_ollama_base_url(Some("http://localhost:11434?x=1")).is_err());
+
+        assert_eq!(resolve_ollama_model(None).unwrap(), "llama3.2");
+        assert_eq!(
+            resolve_ollama_model(Some("qwen2.5-coder:7b")).unwrap(),
+            "qwen2.5-coder:7b"
+        );
+        assert!(resolve_ollama_model(Some("llama3.2; rm -rf /")).is_err());
     }
 }
