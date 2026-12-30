@@ -1,5 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { deleteApiKey, setApiKey } from "../lib/tauri";
+import {
+  DEFAULT_OLLAMA_BASE_URL,
+  DEFAULT_OLLAMA_MODEL,
+  deleteApiKey,
+  listOllamaModels,
+  setApiKey,
+} from "../lib/tauri";
+import type { AiProvider, AiProviderConfig } from "../types/promptforge";
 import { CloseIcon, KeyIcon } from "./Icons";
 import { InfoTooltip } from "./InfoTooltip";
 import { useTooltipMode } from "./TooltipContext";
@@ -8,12 +15,15 @@ export type ThemePreset = "purple-glass" | "obsidian-mint" | "midnight";
 
 interface SettingsModalProps {
   hasApiKey: boolean;
+  aiConfig: AiProviderConfig;
   themePreset: ThemePreset;
   micaEnabled: boolean;
+  onChangeAiConfig: (next: AiProviderConfig) => void;
   onChangeTheme: (preset: ThemePreset) => void;
   onToggleMica: () => void;
   onClose: () => void;
   onStatusChanged: (connected: boolean, message: string) => void;
+  onNotify: (message: string, kind?: "info" | "error") => void;
 }
 
 const THEME_OPTIONS: Array<{ id: ThemePreset; name: string; swatch: string }> = [
@@ -24,17 +34,50 @@ const THEME_OPTIONS: Array<{ id: ThemePreset; name: string; swatch: string }> = 
 
 export function SettingsModal({
   hasApiKey,
+  aiConfig,
   themePreset,
   micaEnabled,
+  onChangeAiConfig,
   onChangeTheme,
   onToggleMica,
   onClose,
   onStatusChanged,
+  onNotify,
 }: SettingsModalProps) {
   const { mode, setMode } = useTooltipMode();
   const [draftKey, setDraftKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [ollamaError, setOllamaError] = useState<string | null>(null);
+
+  function setProvider(provider: AiProvider) {
+    setError(null);
+    setOllamaError(null);
+    onChangeAiConfig({ ...aiConfig, provider });
+  }
+
+  async function handleRefreshOllamaModels() {
+    setLoadingModels(true);
+    setOllamaError(null);
+    try {
+      const models = await listOllamaModels(aiConfig.ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL);
+      setOllamaModels(models);
+      if (models.length === 0) {
+        setOllamaError("Connected to Ollama, but no models are installed yet. Run: ollama pull llama3.2");
+      } else {
+        onNotify(`Found ${models.length} local Ollama model${models.length === 1 ? "" : "s"}.`);
+        if (!aiConfig.ollamaModel.trim()) {
+          onChangeAiConfig({ ...aiConfig, ollamaModel: models[0] });
+        }
+      }
+    } catch (err) {
+      setOllamaError(typeof err === "string" ? err : err instanceof Error ? err.message : "Could not reach Ollama.");
+    } finally {
+      setLoadingModels(false);
+    }
+  }
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();
@@ -72,6 +115,8 @@ export function SettingsModal({
     }
   }
 
+  const isOllama = aiConfig.provider === "ollama";
+
   return (
     <div
       role="dialog"
@@ -79,7 +124,7 @@ export function SettingsModal({
       aria-labelledby="settings-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-gutter-lg backdrop-blur-sm"
     >
-      <div className="flex w-full max-w-lg flex-col gap-gutter-md rounded-lg border border-dark-outline-variant bg-dark-surface-container p-gutter-xl shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-lg flex-col gap-gutter-md overflow-y-auto rounded-lg border border-dark-outline-variant bg-dark-surface-container p-gutter-xl shadow-2xl">
         <div className="flex items-start justify-between gap-gutter-sm">
           <div className="flex items-center gap-gutter-sm">
             <div className="flex h-8 w-8 items-center justify-center rounded-sm border border-electric-violet bg-grape-hover text-dark-primary">
@@ -87,10 +132,10 @@ export function SettingsModal({
             </div>
             <div>
               <h2 id="settings-modal-title" className="font-headline text-title-md text-dark-on-surface">
-                Settings &amp; API Key Vault
+                Settings &amp; AI Provider
               </h2>
               <p className="text-body-sm text-dark-on-surface-variant">
-                Windows Credential Manager • Appearance • Tooltips
+                Gemini Vault • Local Ollama • Appearance • Tooltips
               </p>
             </div>
           </div>
@@ -104,6 +149,56 @@ export function SettingsModal({
               <CloseIcon />
             </button>
           </InfoTooltip>
+        </div>
+
+        {/* AI Provider Selector */}
+        <div className="flex flex-col gap-2.5 rounded-default border border-dark-outline-variant bg-dark-surface-container-low p-gutter-md">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <span className="font-label text-label-md text-dark-on-surface">AI Provider</span>
+              <p className="text-[11px] text-dark-on-surface-variant">
+                {isOllama
+                  ? "Local Ollama server — no API key required"
+                  : "Google Gemini API — key stored in Windows Credential Manager"}
+              </p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="AI provider"
+              className="inline-flex h-7 items-center rounded-full border border-[#A78BFA]/[0.22] bg-[#0C0918]/80 p-[2px]"
+            >
+              <InfoTooltip text="Use Google Gemini API with Windows Credential Manager">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!isOllama}
+                  onClick={() => setProvider("gemini")}
+                  className={`h-full rounded-full px-2.5 text-[11px] font-medium transition-colors ${
+                    !isOllama
+                      ? "bg-grape-hover text-[#EDE9FE]"
+                      : "text-[#8479A6] hover:text-[#C5BBE0]"
+                  }`}
+                >
+                  Gemini
+                </button>
+              </InfoTooltip>
+              <InfoTooltip text="Use a local Ollama server instead of Gemini">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isOllama}
+                  onClick={() => setProvider("ollama")}
+                  className={`h-full rounded-full px-2.5 text-[11px] font-medium transition-colors ${
+                    isOllama
+                      ? "bg-grape-hover text-mint-status"
+                      : "text-[#8479A6] hover:text-[#C5BBE0]"
+                  }`}
+                >
+                  Ollama
+                </button>
+              </InfoTooltip>
+            </div>
+          </div>
         </div>
 
         {/* Theme & Appearance Picker */}
@@ -211,68 +306,167 @@ export function SettingsModal({
           </div>
         </div>
 
-        <div className="rounded-default border border-dark-outline-variant bg-dark-surface-container-low p-gutter-md text-body-sm text-mint-status">
-          Your Gemini API key is written directly to Windows Credential Manager via Rust. It is
-          never returned to React, logged, or stored in localStorage.
-        </div>
+        {isOllama ? (
+          <div className="flex flex-col gap-gutter-md">
+            <div className="rounded-default border border-dark-outline-variant bg-dark-surface-container-low p-gutter-md text-body-sm text-mint-status">
+              Prompts stay 100% local on your machine via Ollama. Make sure Ollama is running and
+              your chosen model is pulled locally.
+            </div>
 
-        <form onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-gutter-md">
-          <label className="flex flex-col gap-gutter-xs">
-            <span className="font-label text-label-md text-dark-on-surface">
-              {hasApiKey ? "Replace Gemini API Key" : "Gemini API Key"}
-            </span>
-            <input
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              value={draftKey}
-              onChange={(e) => setDraftKey(e.target.value)}
-              placeholder="Paste your Gemini API key..."
-              className="h-9 rounded-default border border-dark-outline-variant bg-dark-surface-container-lowest px-gutter-md font-mono text-mono-sm text-dark-on-surface placeholder:text-dark-outline focus:border-electric-violet focus:outline-none focus:ring-1 focus:ring-electric-violet"
-            />
-          </label>
-
-          {error && (
-            <p className="rounded-sm border border-dark-error-container bg-dark-error-container/30 px-gutter-sm py-gutter-xs text-body-sm text-dark-error">
-              {error}
-            </p>
-          )}
-
-          <div className="flex items-center justify-between gap-gutter-sm pt-gutter-xs">
-            {hasApiKey ? (
-              <InfoTooltip text="Delete stored Gemini API key from Windows Credential Manager">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleDelete()}
-                  className="h-8 rounded-default border border-dark-outline-variant bg-dark-surface-container-low px-gutter-md font-label text-label-sm text-dark-error hover:bg-grape-hover disabled:opacity-50"
-                >
-                  Remove Key
-                </button>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-dark-on-surface">
+                Ollama Base URL
+              </span>
+              <InfoTooltip text="Local or LAN Ollama server URL (default: http://localhost:11434)">
+                <input
+                  type="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={aiConfig.ollamaBaseUrl}
+                  onChange={(e) =>
+                    onChangeAiConfig({ ...aiConfig, ollamaBaseUrl: e.target.value })
+                  }
+                  placeholder={DEFAULT_OLLAMA_BASE_URL}
+                  className="h-9 w-full rounded-default border border-dark-outline-variant bg-dark-surface-container-lowest px-gutter-md font-mono text-mono-sm text-dark-on-surface placeholder:text-dark-outline focus:border-electric-violet focus:outline-none focus:ring-1 focus:ring-electric-violet"
+                />
               </InfoTooltip>
-            ) : (
-              <span className="font-label text-label-sm text-amber-warning">No key stored</span>
+            </label>
+
+            <div className="flex flex-col gap-gutter-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md text-dark-on-surface">Ollama Model</span>
+                <InfoTooltip align="right" text="Query your Ollama server for installed models">
+                  <button
+                    type="button"
+                    disabled={loadingModels}
+                    onClick={() => void handleRefreshOllamaModels()}
+                    className="rounded-full border border-dark-outline-variant bg-dark-surface-container-lowest px-2.5 py-0.5 text-[11px] font-medium text-dark-primary hover:bg-grape-hover disabled:opacity-50"
+                  >
+                    {loadingModels ? "Checking..." : "Refresh Models"}
+                  </button>
+                </InfoTooltip>
+              </div>
+              <input
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                value={aiConfig.ollamaModel}
+                onChange={(e) =>
+                  onChangeAiConfig({ ...aiConfig, ollamaModel: e.target.value })
+                }
+                placeholder={DEFAULT_OLLAMA_MODEL}
+                className="h-9 w-full rounded-default border border-dark-outline-variant bg-dark-surface-container-lowest px-gutter-md font-mono text-mono-sm text-dark-on-surface placeholder:text-dark-outline focus:border-electric-violet focus:outline-none focus:ring-1 focus:ring-electric-violet"
+              />
+              {ollamaModels.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {ollamaModels.map((modelName) => {
+                    const selected = aiConfig.ollamaModel === modelName;
+                    return (
+                      <InfoTooltip key={modelName} text={`Select installed model ${modelName}`}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChangeAiConfig({ ...aiConfig, ollamaModel: modelName })
+                          }
+                          className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition-colors ${
+                            selected
+                              ? "border-mint-status/50 bg-mint-status/15 text-mint-status"
+                              : "border-dark-outline-variant bg-dark-surface-container-lowest text-dark-on-surface-variant hover:text-dark-on-surface"
+                          }`}
+                        >
+                          {modelName}
+                        </button>
+                      </InfoTooltip>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {ollamaError && (
+              <p className="rounded-sm border border-dark-error-container bg-dark-error-container/30 px-gutter-sm py-gutter-xs text-body-sm text-dark-error">
+                {ollamaError}
+              </p>
             )}
 
-            <div className="flex items-center gap-gutter-xs">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onClose}
-                className="h-8 rounded-default border border-dark-outline-variant bg-dark-surface-container-low px-gutter-md font-label text-label-sm text-dark-on-surface-variant hover:bg-grape-hover"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="h-8 rounded-default bg-electric-violet px-gutter-md font-label text-label-sm font-semibold text-dark-background hover:bg-dark-primary-container disabled:opacity-50"
-              >
-                {busy ? "Saving..." : "Save to Vault"}
-              </button>
+            <div className="flex items-center justify-end gap-gutter-xs pt-gutter-xs">
+              <InfoTooltip text="Close settings and keep current Ollama configuration">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-8 rounded-default bg-electric-violet px-gutter-md font-label text-label-sm font-semibold text-dark-background hover:bg-dark-primary-container"
+                >
+                  Done
+                </button>
+              </InfoTooltip>
             </div>
           </div>
-        </form>
+        ) : (
+          <>
+            <div className="rounded-default border border-dark-outline-variant bg-dark-surface-container-low p-gutter-md text-body-sm text-mint-status">
+              Your Gemini API key is written directly to Windows Credential Manager via Rust. It is
+              never returned to React, logged, or stored in localStorage.
+            </div>
+
+            <form onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-gutter-md">
+              <label className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-md text-dark-on-surface">
+                  {hasApiKey ? "Replace Gemini API Key" : "Gemini API Key"}
+                </span>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={draftKey}
+                  onChange={(e) => setDraftKey(e.target.value)}
+                  placeholder="Paste your Gemini API key..."
+                  className="h-9 rounded-default border border-dark-outline-variant bg-dark-surface-container-lowest px-gutter-md font-mono text-mono-sm text-dark-on-surface placeholder:text-dark-outline focus:border-electric-violet focus:outline-none focus:ring-1 focus:ring-electric-violet"
+                />
+              </label>
+
+              {error && (
+                <p className="rounded-sm border border-dark-error-container bg-dark-error-container/30 px-gutter-sm py-gutter-xs text-body-sm text-dark-error">
+                  {error}
+                </p>
+              )}
+
+              <div className="flex items-center justify-between gap-gutter-sm pt-gutter-xs">
+                {hasApiKey ? (
+                  <InfoTooltip text="Delete stored Gemini API key from Windows Credential Manager">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDelete()}
+                      className="h-8 rounded-default border border-dark-outline-variant bg-dark-surface-container-low px-gutter-md font-label text-label-sm text-dark-error hover:bg-grape-hover disabled:opacity-50"
+                    >
+                      Remove Key
+                    </button>
+                  </InfoTooltip>
+                ) : (
+                  <span className="font-label text-label-sm text-amber-warning">No key stored</span>
+                )}
+
+                <div className="flex items-center gap-gutter-xs">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onClose}
+                    className="h-8 rounded-default border border-dark-outline-variant bg-dark-surface-container-low px-gutter-md font-label text-label-sm text-dark-on-surface-variant hover:bg-grape-hover"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="h-8 rounded-default bg-electric-violet px-gutter-md font-label text-label-sm font-semibold text-dark-background hover:bg-dark-primary-container disabled:opacity-50"
+                  >
+                    {busy ? "Saving..." : "Save to Vault"}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </>
+        )}
       </div>
     </div>
   );

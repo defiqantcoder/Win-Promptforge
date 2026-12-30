@@ -17,10 +17,19 @@ export interface ProjectContext {
   extraNotes?: string;
 }
 
+export type AiProvider = "gemini" | "ollama";
+
+export interface AiProviderConfig {
+  provider: AiProvider;
+  ollamaBaseUrl: string;
+  ollamaModel: string;
+}
+
 export interface ExpandFieldRequest {
   fieldName: string;
   currentValue: string;
   context: ProjectContext;
+  aiConfig?: AiProviderConfig;
 }
 
 export interface ExpandFieldResponse {

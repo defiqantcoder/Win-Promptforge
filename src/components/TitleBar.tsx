@@ -6,7 +6,7 @@ import {
   onWindowResized,
   toggleMaximizeWindow,
 } from "../lib/tauri";
-import type { SavedProjectDraft } from "../types/promptforge";
+import type { AiProvider, SavedProjectDraft } from "../types/promptforge";
 import {
   ArchiveFileIcon,
   BrandSparkIcon,
@@ -64,6 +64,8 @@ export interface TitleBarActions {
 
 interface TitleBarProps {
   hasApiKey: boolean;
+  aiProvider?: AiProvider;
+  ollamaModel?: string;
   workspaceName: string;
   recentDrafts: SavedProjectDraft[];
   canUndo: boolean;
@@ -94,6 +96,8 @@ const SHORTCUT_CLASS =
 
 export function TitleBar({
   hasApiKey,
+  aiProvider = "gemini",
+  ollamaModel,
   workspaceName,
   recentDrafts,
   canUndo,
@@ -638,25 +642,27 @@ export function TitleBar({
             type="button"
             onClick={actions.onOpenSettings}
             title={
-              hasApiKey
-                ? "Gemini API Key Connected (Windows Credential Manager)"
-                : "No Gemini API key stored — click to configure"
+              aiProvider === "ollama"
+                ? `Using local Ollama (${ollamaModel || "llama3.2"}) — click to configure`
+                : hasApiKey
+                  ? "Gemini API Key Connected (Windows Credential Manager)"
+                  : "No Gemini API key stored — click to configure"
             }
             className={`inline-flex h-6 items-center gap-[6px] rounded-full border px-[9px] text-[11px] font-medium transition-colors duration-state-change ${
-              hasApiKey
+              aiProvider === "ollama" || hasApiKey
                 ? "border-mint-status/[0.18] bg-mint-status/[0.06] text-[#B4ABD0] hover:border-mint-status/[0.32] hover:bg-mint-status/[0.12] hover:text-[#F4F1FF]"
                 : "border-amber-warning/[0.24] bg-amber-warning/[0.08] text-amber-warning hover:bg-amber-warning/[0.14]"
             }`}
           >
             <span
               className={`h-[7px] w-[7px] shrink-0 rounded-full ${
-                hasApiKey
+                aiProvider === "ollama" || hasApiKey
                   ? "bg-mint-status shadow-[0_0_8px_rgba(52,211,153,0.48)]"
                   : "bg-amber-warning"
               }`}
               aria-hidden="true"
             />
-            <span>{hasApiKey ? "API" : "API Key"}</span>
+            <span>{aiProvider === "ollama" ? "Ollama" : hasApiKey ? "API" : "API Key"}</span>
           </button>
 
           <button

@@ -27,6 +27,8 @@ import {
   syncStitchScreensIntoTasks,
 } from "./lib/stackMeta";
 import {
+  DEFAULT_OLLAMA_BASE_URL,
+  DEFAULT_OLLAMA_MODEL,
   deleteProjectDraft,
   expandField,
   exportBlueprintsZip,
@@ -42,6 +44,7 @@ import {
   saveProjectDraft,
 } from "./lib/tauri";
 import type {
+  AiProviderConfig,
   BlueprintBundle,
   BlueprintTab,
   ExpandableField,
@@ -84,6 +87,38 @@ function loadInitialTheme(): ThemePreset {
     // Ignore storage access errors
   }
   return "purple-glass";
+}
+
+const AI_PROVIDER_STORAGE_KEY = "promptforge.aiProvider.v1";
+
+function loadInitialAiConfig(): AiProviderConfig {
+  try {
+    const raw = window.localStorage.getItem(AI_PROVIDER_STORAGE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === "object" && parsed !== null) {
+        const obj = parsed as Record<string, unknown>;
+        return {
+          provider: obj.provider === "ollama" ? "ollama" : "gemini",
+          ollamaBaseUrl:
+            typeof obj.ollamaBaseUrl === "string" && obj.ollamaBaseUrl.trim()
+              ? obj.ollamaBaseUrl
+              : DEFAULT_OLLAMA_BASE_URL,
+          ollamaModel:
+            typeof obj.ollamaModel === "string" && obj.ollamaModel.trim()
+              ? obj.ollamaModel
+              : DEFAULT_OLLAMA_MODEL,
+        };
+      }
+    }
+  } catch {
+    // Ignore storage access or malformed JSON errors
+  }
+  return {
+    provider: "gemini",
+    ollamaBaseUrl: DEFAULT_OLLAMA_BASE_URL,
+    ollamaModel: DEFAULT_OLLAMA_MODEL,
+  };
 }
 
 function loadInitialMica(): boolean {
@@ -162,6 +197,15 @@ export default function App() {
   });
   const [themePreset, setThemePreset] = useState<ThemePreset>(loadInitialTheme);
   const [micaEnabled, setMicaEnabled] = useState<boolean>(loadInitialMica);
+  const [aiConfig, setAiConfig] = useState<AiProviderConfig>(loadInitialAiConfig);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(AI_PROVIDER_STORAGE_KEY, JSON.stringify(aiConfig));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [aiConfig]);
 
   const [pendingDiffs, setPendingDiffs] = useState<Partial<Record<ExpandableField, FieldDiff>>>({});
   const [isGenerating, setIsGenerating] = useState(false);
@@ -402,7 +446,7 @@ export default function App() {
     setIsGenerating(true);
     setBanner(null);
     try {
-      const result = await generateBlueprints(context);
+      const result = await generateBlueprints(context, aiConfig);
       userEditedSinceMountRef.current = true;
       pushHistory(workspaceRef.current);
       setPreviousBlueprints(workspaceRef.current.blueprints);
@@ -424,7 +468,11 @@ export default function App() {
       })
         .then(setSavedDrafts)
         .catch(() => {});
-      notify("Blueprints updated from Gemini and cached offline.");
+      notify(
+        aiConfig.provider === "ollama"
+          ? `Blueprints updated from Ollama (${aiConfig.ollamaModel || DEFAULT_OLLAMA_MODEL}) and cached offline.`
+          : "Blueprints updated from Gemini and cached offline."
+      );
     } catch (err) {
       notify(errMsg(err, "Failed to generate blueprints."), "error");
     } finally {
@@ -432,6 +480,7 @@ export default function App() {
     }
   }, [
     activeDraftId,
+    aiConfig,
     context,
     isGenerating,
     lastSavedFolder,
@@ -507,6 +556,7 @@ export default function App() {
           fieldName,
           currentValue,
           context,
+          aiConfig,
         });
         setPendingDiffs((prev) => ({
           ...prev,
@@ -524,7 +574,7 @@ export default function App() {
         setExpandingField(null);
       }
     },
-    [context, expandingField, notify]
+    [aiConfig, context, expandingField, notify]
   );
 
   const handleAcceptDiff = useCallback(
@@ -582,6 +632,7 @@ export default function App() {
           fieldName: hasSelection ? `${fileName} (selected section)` : fileName,
           currentValue: promptInput,
           context: workspaceRef.current.context,
+          aiConfig,
         });
         const latestContent = getMarkdownForTab(fileTab, workspaceRef.current.blueprints);
         const applied = applySectionReplacement(latestContent, target, result.expanded_text);
@@ -593,10 +644,14 @@ export default function App() {
         pushHistory(workspaceRef.current);
         setPreviousBlueprints(workspaceRef.current.blueprints);
         setBlueprints((prev) => updateBlueprintTab(prev, fileTab, applied.content));
+        const providerLabel =
+          aiConfig.provider === "ollama"
+            ? `Ollama (${aiConfig.ollamaModel || DEFAULT_OLLAMA_MODEL})`
+            : "Gemini";
         notify(
           hasSelection
             ? `Enhanced selected section in ${fileName}.`
-            : `Regenerated ${fileName} via Gemini.`
+            : `Regenerated ${fileName} via ${providerLabel}.`
         );
       } catch (err) {
         notify(errMsg(err, `Failed to enhance ${fileName}.`), "error");
@@ -604,7 +659,7 @@ export default function App() {
         setExpandingField(null);
       }
     },
-    [activeTab, expandingField, notify, pushHistory]
+    [activeTab, aiConfig, expandingField, notify, pushHistory]
   );
 
   const handleOpenExportModal = useCallback(() => {
@@ -939,6 +994,8 @@ export default function App() {
     >
       <TitleBar
         hasApiKey={keyConnected}
+        aiProvider={aiConfig.provider}
+        ollamaModel={aiConfig.ollamaModel}
         workspaceName={workspaceDisplay}
         recentDrafts={savedDrafts}
         canUndo={undoStack.length > 0}
@@ -1013,8 +1070,10 @@ export default function App() {
       {settingsOpen && (
         <SettingsModal
           hasApiKey={keyConnected}
+          aiConfig={aiConfig}
           themePreset={themePreset}
           micaEnabled={micaEnabled}
+          onChangeAiConfig={setAiConfig}
           onChangeTheme={setThemePreset}
           onToggleMica={() => setMicaEnabled((prev) => !prev)}
           onClose={() => setSettingsOpen(false)}
@@ -1022,6 +1081,7 @@ export default function App() {
             setKeyConnected(connected);
             notify(message);
           }}
+          onNotify={notify}
         />
       )}
 
