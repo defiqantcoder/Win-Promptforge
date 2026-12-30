@@ -45,14 +45,30 @@ jobs:
       - name: Verify tests before release
         run: npm run test
 
+      - name: Configure updater signing
+        id: signing
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo 'args=--config {"bundle":{"createUpdaterArtifacts":true}}' >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY secret is not set; building unsigned draft release."
+            echo "args=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and publish release
         uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.event.inputs.tag || github.ref_name }}
           releaseName: "PromptForge ${{ github.event.inputs.tag || github.ref_name }}"
           releaseBody: "Windows installers (MSI and NSIS) for PromptForge."
           releaseDraft: true
           prerelease: false
+          args: ${{ steps.signing.outputs.args }}
 

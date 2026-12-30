@@ -1,6 +1,6 @@
 [package]
 name = "promptforge"
-version = "0.1.3"
+version = "0.1.4"
 description = "PromptForge Windows 11 desktop workstation"
 edition = "2021"
 
