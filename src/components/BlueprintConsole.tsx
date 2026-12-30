@@ -21,8 +21,11 @@ interface BlueprintConsoleProps {
   previousBlueprints: BlueprintBundle | null;
   context: ProjectContext;
   stitchSummary: StitchZipSummary | null;
+  stitchCustomDescription: string;
   isGenerating: boolean;
   isEnhancing: boolean;
+  isEnhancingStitch: boolean;
+  isFleshingOutStitch: boolean;
   isParsingZip: boolean;
   isRawMarkdown: boolean;
   isCompareMode: boolean;
@@ -32,6 +35,9 @@ interface BlueprintConsoleProps {
   onRegenerate: () => void;
   onSaveAll: () => void;
   onImportStitchZip: (request: ParseStitchZipRequest) => Promise<void>;
+  onChangeStitchCustomDescription: (value: string) => void;
+  onEnhanceStitchPrompts: () => void;
+  onFleshOutStitchDescription: () => void;
   onEnhanceSection: (target: EnhanceSelectionTarget) => void;
   onToggleRawMarkdown: () => void;
   onRevealActiveFile: () => void;
@@ -86,8 +92,11 @@ export function BlueprintConsole({
   previousBlueprints,
   context,
   stitchSummary,
+  stitchCustomDescription,
   isGenerating,
   isEnhancing,
+  isEnhancingStitch,
+  isFleshingOutStitch,
   isParsingZip,
   isRawMarkdown,
   isCompareMode,
@@ -97,6 +106,9 @@ export function BlueprintConsole({
   onRegenerate,
   onSaveAll,
   onImportStitchZip,
+  onChangeStitchCustomDescription,
+  onEnhanceStitchPrompts,
+  onFleshOutStitchDescription,
   onEnhanceSection,
   onToggleRawMarkdown,
   onRevealActiveFile,
@@ -325,10 +337,17 @@ export function BlueprintConsole({
         </div>
       ) : (
         <StitchPanel
+          context={context}
           globalPrompt={blueprints.stitchGlobalPrompt}
           screenPrompts={blueprints.stitchScreenPrompts}
+          customDescription={stitchCustomDescription}
           importSummary={stitchSummary}
           isParsingZip={isParsingZip}
+          isEnhancingPrompts={isEnhancingStitch}
+          isFleshingOutDescription={isFleshingOutStitch}
+          onChangeCustomDescription={onChangeStitchCustomDescription}
+          onEnhancePrompts={onEnhanceStitchPrompts}
+          onFleshOutCustomDescription={onFleshOutStitchDescription}
           onImportZip={onImportStitchZip}
           onOpenDesignTab={() => onSelectTab("design")}
           onOpenTasksTab={() => onSelectTab("tasks")}

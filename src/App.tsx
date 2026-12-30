@@ -30,6 +30,7 @@ import {
   DEFAULT_OLLAMA_BASE_URL,
   DEFAULT_OLLAMA_MODEL,
   deleteProjectDraft,
+  enhanceStitchPrompts,
   expandField,
   exportBlueprintsZip,
   generateBlueprints,
@@ -210,6 +211,9 @@ export default function App() {
   const [pendingDiffs, setPendingDiffs] = useState<Partial<Record<ExpandableField, FieldDiff>>>({});
   const [isGenerating, setIsGenerating] = useState(false);
   const [isParsingZip, setIsParsingZip] = useState(false);
+  const [isEnhancingStitch, setIsEnhancingStitch] = useState(false);
+  const [isFleshingOutStitch, setIsFleshingOutStitch] = useState(false);
+  const [stitchCustomDescription, setStitchCustomDescription] = useState("");
   const [expandingField, setExpandingField] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ kind: "info" | "error"; text: string } | null>(null);
 
@@ -662,6 +666,75 @@ export default function App() {
     [activeTab, aiConfig, expandingField, notify, pushHistory]
   );
 
+  const handleEnhanceStitchPrompts = useCallback(async () => {
+    if (isEnhancingStitch || isFleshingOutStitch) return;
+    setIsEnhancingStitch(true);
+    setBanner(null);
+    try {
+      const current = workspaceRef.current;
+      const result = await enhanceStitchPrompts({
+        context: current.context,
+        currentGlobalPrompt: current.blueprints.stitchGlobalPrompt,
+        currentScreenPrompts: current.blueprints.stitchScreenPrompts,
+        customDescription: stitchCustomDescription.trim() || null,
+      });
+      userEditedSinceMountRef.current = true;
+      pushHistory(current);
+      setPreviousBlueprints(current.blueprints);
+      const merged: BlueprintBundle = {
+        ...current.blueprints,
+        stitchGlobalPrompt: result.stitchGlobalPrompt,
+        stitchScreenPrompts: result.stitchScreenPrompts,
+      };
+      setBlueprints(merged);
+      void saveProjectDraft({
+        id: activeDraftId,
+        outputFolder: lastSavedFolder ?? outputBaseDir,
+        context: current.context,
+        blueprints: merged,
+        stitchSummary,
+      })
+        .then(setSavedDrafts)
+        .catch(() => {});
+      notify(
+        `Enhanced Stitch suite with ${result.stitchScreenPrompts.length} detailed screen & menu prompts.`
+      );
+    } catch (err) {
+      notify(errMsg(err, "Failed to enhance Stitch prompts."), "error");
+    } finally {
+      setIsEnhancingStitch(false);
+    }
+  }, [
+    activeDraftId,
+    isEnhancingStitch,
+    isFleshingOutStitch,
+    lastSavedFolder,
+    notify,
+    outputBaseDir,
+    pushHistory,
+    stitchCustomDescription,
+    stitchSummary,
+  ]);
+
+  const handleFleshOutStitchDescription = useCallback(async () => {
+    if (isFleshingOutStitch || isEnhancingStitch) return;
+    setIsFleshingOutStitch(true);
+    setBanner(null);
+    try {
+      const result = await expandField({
+        fieldName: "stitchCustomDescription",
+        currentValue: stitchCustomDescription,
+        context: workspaceRef.current.context,
+      });
+      setStitchCustomDescription(result.expanded_text);
+      notify("Fleshed out custom Stitch direction via Gemini.");
+    } catch (err) {
+      notify(errMsg(err, "Failed to flesh out custom Stitch direction."), "error");
+    } finally {
+      setIsFleshingOutStitch(false);
+    }
+  }, [isEnhancingStitch, isFleshingOutStitch, notify, stitchCustomDescription]);
+
   const handleOpenExportModal = useCallback(() => {
     setExportModalOpen(true);
   }, []);
@@ -787,6 +860,7 @@ export default function App() {
     setContext(INITIAL_CONTEXT);
     setBlueprints(DEFAULT_BLUEPRINTS);
     setStitchSummary(null);
+    setStitchCustomDescription("");
     setLastSavedFolder(null);
     setPendingDiffs({});
     setIsCompareMode(false);
@@ -1049,8 +1123,11 @@ export default function App() {
           previousBlueprints={previousBlueprints}
           context={context}
           stitchSummary={stitchSummary}
+          stitchCustomDescription={stitchCustomDescription}
           isGenerating={isGenerating}
           isEnhancing={expandingField !== null}
+          isEnhancingStitch={isEnhancingStitch}
+          isFleshingOutStitch={isFleshingOutStitch}
           isParsingZip={isParsingZip}
           isRawMarkdown={isRawMarkdown}
           isCompareMode={isCompareMode}
@@ -1060,6 +1137,9 @@ export default function App() {
           onRegenerate={() => void handleGenerateAll()}
           onSaveAll={handleOpenExportModal}
           onImportStitchZip={handleImportStitchZip}
+          onChangeStitchCustomDescription={setStitchCustomDescription}
+          onEnhanceStitchPrompts={() => void handleEnhanceStitchPrompts()}
+          onFleshOutStitchDescription={() => void handleFleshOutStitchDescription()}
           onEnhanceSection={(target) => void handleEnhanceSection(target)}
           onToggleRawMarkdown={() => setIsRawMarkdown((prev) => !prev)}
           onRevealActiveFile={() => void handleRevealActiveFile()}

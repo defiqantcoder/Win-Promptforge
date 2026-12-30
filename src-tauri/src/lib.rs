@@ -6,7 +6,9 @@ use commands::fs_cmd::{
     delete_project_draft, export_blueprints_zip, list_project_drafts, open_output_folder,
     reveal_in_explorer, save_all_blueprints, save_project_draft,
 };
-use commands::gemini_cmd::{expand_field, generate_blueprints, list_ollama_models};
+use commands::gemini_cmd::{
+    enhance_stitch_prompts, expand_field, generate_blueprints, list_ollama_models,
+};
 use commands::keyring_cmd::{delete_api_key, has_api_key, set_api_key};
 use commands::stitch_zip_cmd::parse_stitch_zip;
 
@@ -29,6 +31,7 @@ pub fn run() {
             expand_field,
             generate_blueprints,
             list_ollama_models,
+            enhance_stitch_prompts,
             save_all_blueprints,
             export_blueprints_zip,
             open_output_folder,

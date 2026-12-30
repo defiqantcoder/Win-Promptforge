@@ -4,6 +4,8 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AiProviderConfig,
   BlueprintBundle,
+  EnhanceStitchPromptsRequest,
+  EnhanceStitchPromptsResponse,
   ExpandFieldRequest,
   ExpandFieldResponse,
   ParseStitchZipRequest,
@@ -81,6 +83,15 @@ export async function generateBlueprints(
     context,
     aiConfig: aiConfig ?? null,
   });
+}
+
+export async function enhanceStitchPrompts(
+  request: EnhanceStitchPromptsRequest
+): Promise<EnhanceStitchPromptsResponse> {
+  if (!isTauriRuntime()) {
+    throw new Error("AI Stitch enhancement requires the PromptForge desktop runtime.");
+  }
+  return invoke<EnhanceStitchPromptsResponse>("enhance_stitch_prompts", { request });
 }
 
 export async function pickStitchZipFile(): Promise<string | null> {

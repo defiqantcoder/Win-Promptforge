@@ -11,7 +11,11 @@ import {
   pickStitchZipFile,
   uint8ArrayToBase64,
 } from "../lib/tauri";
-import type { ParseStitchZipRequest, StitchZipSummary } from "../types/promptforge";
+import type {
+  ParseStitchZipRequest,
+  ProjectContext,
+  StitchZipSummary,
+} from "../types/promptforge";
 import {
   ArchiveFileIcon,
   CheckIcon,
@@ -19,15 +23,23 @@ import {
   ClockIcon,
   CopyIcon,
   ShieldCheckIcon,
+  SparkSolidIcon,
   UploadArrowIcon,
 } from "./Icons";
 import { InfoTooltip } from "./InfoTooltip";
 
 interface StitchPanelProps {
+  context: ProjectContext;
   globalPrompt: string;
   screenPrompts: string[];
+  customDescription: string;
   importSummary: StitchZipSummary | null;
   isParsingZip: boolean;
+  isEnhancingPrompts: boolean;
+  isFleshingOutDescription: boolean;
+  onChangeCustomDescription: (value: string) => void;
+  onEnhancePrompts: () => void;
+  onFleshOutCustomDescription: () => void;
   onImportZip: (request: ParseStitchZipRequest) => Promise<void>;
   onOpenDesignTab: () => void;
   onOpenTasksTab: () => void;
@@ -57,10 +69,17 @@ function splitPromptRow(raw: string, index: number): { title: string; body: stri
 }
 
 export function StitchPanel({
+  context,
   globalPrompt,
   screenPrompts,
+  customDescription,
   importSummary,
   isParsingZip,
+  isEnhancingPrompts,
+  isFleshingOutDescription,
+  onChangeCustomDescription,
+  onEnhancePrompts,
+  onFleshOutCustomDescription,
   onImportZip,
   onOpenDesignTab,
   onOpenTasksTab,
@@ -201,41 +220,133 @@ export function StitchPanel({
       <div className="flex flex-col gap-[11px]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-headline text-[13.5px] font-semibold tracking-[-0.01em] text-[#F5F2FF]">
                 Prompt Bundler
               </h2>
               <span className="rounded-full border border-[#A78BFA]/20 bg-[#A78BFA]/10 px-[9px] py-[2px] text-[11px] font-medium text-[#C4B5FD]">
                 Pipeline &amp; Importer
               </span>
+              <span className="rounded-full border border-[#10B981]/25 bg-[#10B981]/10 px-[8px] py-[2px] font-mono text-[10.5px] font-medium text-mint-status">
+                {screenPrompts.length} screens &amp; menus
+              </span>
             </div>
             <p className="text-[11.5px] text-[#8479A6]">
-              Copy global tokens and sequential screen prompts into Stitch
+              Copy global tokens and sequential screen &amp; menu prompts into Stitch
             </p>
           </div>
 
-          <InfoTooltip
-            align="right"
-            text="Copy Global Aesthetic Token Prompt + all screen prompts in order."
-            beginnerTitle="Copy Full Stitch Sequence"
-            beginnerText="Copies your Global Aesthetic Token Prompt followed by every per-screen prompt so you can paste them into Google Stitch."
-          >
-            <button
-              type="button"
-              onClick={() => void handleCopySequence()}
-              style={{
-                backgroundImage: "linear-gradient(135deg, #9333EA 0%, #7C3AED 100%)",
-              }}
-              className="inline-flex h-8 items-center gap-[7px] rounded-[8px] border border-[#D8B4FE]/[0.42] px-[14px] text-[12px] font-semibold text-white shadow-[0_4px_16px_rgba(147,51,234,0.38),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all duration-150 hover:brightness-110 active:translate-y-px"
+          <div className="flex flex-wrap items-center gap-2">
+            <InfoTooltip
+              align="right"
+              text={`AI Enhance all Stitch prompts for ${context.appName || "your app"} (${context.targetPlatform}, ${context.complexityTier})`}
+              beginnerTitle="AI Enhance Stitch Prompts"
+              beginnerText="Uses Gemini to flesh out your Global Token Prompt and generate detailed UI prompts for every screen, navigation menu, modal, and dialog your app needs—incorporating any custom direction below."
             >
-              <CopyIcon className="h-[13px] w-[13px]" />
-              <span>
-                {sequenceCopied
-                  ? `Copied Sequence (${totalSequenceCount} Prompts)`
-                  : "Copy All Prompts in Sequence"}
+              <button
+                type="button"
+                disabled={isEnhancingPrompts || isFleshingOutDescription}
+                onClick={onEnhancePrompts}
+                style={{
+                  backgroundImage:
+                    "linear-gradient(135deg, rgba(168, 85, 247, 0.24), rgba(124, 58, 237, 0.18))",
+                }}
+                className="inline-flex h-8 items-center gap-[6px] rounded-[8px] border border-[#C084FC]/[0.45] px-[12px] text-[12px] font-semibold text-[#E9D5FF] shadow-[0_0_16px_rgba(168,85,247,0.32),inset_0_1px_0_rgba(255,255,255,0.16)] transition-all duration-150 hover:brightness-115 active:translate-y-px disabled:opacity-50"
+              >
+                <SparkSolidIcon
+                  className={`h-[13px] w-[13px] text-[#D8B4FE] ${
+                    isEnhancingPrompts ? "animate-pulse" : ""
+                  }`}
+                />
+                <span>{isEnhancingPrompts ? "Enhancing..." : "AI Enhance"}</span>
+              </button>
+            </InfoTooltip>
+
+            <InfoTooltip
+              align="right"
+              text="Copy Global Aesthetic Token Prompt + all screen & menu prompts in order."
+              beginnerTitle="Copy Full Stitch Sequence"
+              beginnerText="Copies your Global Aesthetic Token Prompt followed by every per-screen and per-menu prompt so you can paste them into Google Stitch."
+            >
+              <button
+                type="button"
+                onClick={() => void handleCopySequence()}
+                style={{
+                  backgroundImage: "linear-gradient(135deg, #9333EA 0%, #7C3AED 100%)",
+                }}
+                className="inline-flex h-8 items-center gap-[7px] rounded-[8px] border border-[#D8B4FE]/[0.42] px-[14px] text-[12px] font-semibold text-white shadow-[0_4px_16px_rgba(147,51,234,0.38),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all duration-150 hover:brightness-110 active:translate-y-px"
+              >
+                <CopyIcon className="h-[13px] w-[13px]" />
+                <span>
+                  {sequenceCopied
+                    ? `Copied Sequence (${totalSequenceCount} Prompts)`
+                    : "Copy All Prompts in Sequence"}
+                </span>
+              </button>
+            </InfoTooltip>
+          </div>
+        </div>
+
+        {/* Optional User-Created Stitch Description + AI Flesh Out */}
+        <div className="flex flex-col gap-2 rounded-[10px] border border-[#A78BFA]/20 bg-[#191230]/[0.58] px-[14px] py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="stitch-custom-description"
+                className="text-[12px] font-semibold text-[#EDE9FE]"
+              >
+                Custom Stitch Direction
+              </label>
+              <span className="rounded-full border border-[#A78BFA]/20 bg-white/[0.04] px-2 py-px text-[10px] font-medium text-[#A99EC9]">
+                Optional
               </span>
-            </button>
-          </InfoTooltip>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {customDescription.trim().length > 0 && (
+                <InfoTooltip text="Clear custom Stitch direction">
+                  <button
+                    type="button"
+                    onClick={() => onChangeCustomDescription("")}
+                    className="text-[11px] font-medium text-[#8479A6] transition-colors hover:text-[#DDD6FE]"
+                  >
+                    Clear
+                  </button>
+                </InfoTooltip>
+              )}
+
+              <InfoTooltip
+                align="right"
+                text="Expand your notes (or draft from app context) using Gemini AI"
+                beginnerTitle="AI Flesh Out Direction"
+                beginnerText="Turns rough UI ideas into a structured Stitch design brief covering layout, navigation menus, key screens, and visual density. Then click AI Enhance to regenerate all screen prompts from it."
+              >
+                <button
+                  type="button"
+                  disabled={isFleshingOutDescription || isEnhancingPrompts}
+                  onClick={onFleshOutCustomDescription}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-[#C084FC]/40 bg-[#A855F7]/[0.18] px-2.5 text-[11px] font-semibold text-[#E9D5FF] transition-all hover:bg-[#A855F7]/30 hover:text-white disabled:opacity-50"
+                >
+                  <SparkSolidIcon
+                    className={`h-3 w-3 ${isFleshingOutDescription ? "animate-pulse" : ""}`}
+                  />
+                  <span>
+                    {isFleshingOutDescription ? "Fleshing Out..." : "AI Flesh Out"}
+                  </span>
+                </button>
+              </InfoTooltip>
+            </div>
+          </div>
+
+          <textarea
+            id="stitch-custom-description"
+            rows={3}
+            value={customDescription}
+            onChange={(e) => onChangeCustomDescription(e.target.value)}
+            placeholder="Optional: describe extra screens, menus, layout style, or UI details you want included (or click AI Flesh Out to draft one from your app idea)..."
+            spellCheck={false}
+            className="w-full resize-y rounded-[8px] border border-[#A78BFA]/20 bg-[#0A0714]/[0.55] px-3 py-2 text-[12px] leading-[1.48] text-[#DDD6FE] placeholder:text-[#7C729B] focus:border-[#A855F7]/55 focus:outline-none"
+          />
         </div>
 
         {/* Global Aesthetic Token Prompt Card */}

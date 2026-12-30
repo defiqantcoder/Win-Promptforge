@@ -4,7 +4,12 @@ export type ComplexityTier = "Simple" | "Balanced" | "Pro";
 
 export type BlueprintTab = "spec" | "plan" | "tasks" | "agents" | "design" | "stitch";
 
-export type ExpandableField = "appName" | "appIdea" | "authSecurity" | "stackRecommendation";
+export type ExpandableField =
+  | "appName"
+  | "appIdea"
+  | "authSecurity"
+  | "stackRecommendation"
+  | "stitchCustomDescription";
 
 export interface ProjectContext {
   appName: string;
@@ -53,6 +58,18 @@ export interface BlueprintBundle {
   tasksMd: string;
   agentsMd: string;
   designMd?: string | null;
+  stitchGlobalPrompt: string;
+  stitchScreenPrompts: string[];
+}
+
+export interface EnhanceStitchPromptsRequest {
+  context: ProjectContext;
+  currentGlobalPrompt: string;
+  currentScreenPrompts: string[];
+  customDescription?: string | null;
+}
+
+export interface EnhanceStitchPromptsResponse {
   stitchGlobalPrompt: string;
   stitchScreenPrompts: string[];
 }

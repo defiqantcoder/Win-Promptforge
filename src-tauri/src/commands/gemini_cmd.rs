@@ -153,6 +153,22 @@ pub struct BlueprintBundle {
     pub stitch_screen_prompts: Vec<String>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnhanceStitchPromptsRequest {
+    pub context: ProjectContext,
+    pub current_global_prompt: String,
+    pub current_screen_prompts: Vec<String>,
+    pub custom_description: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnhanceStitchPromptsResponse {
+    pub stitch_global_prompt: String,
+    pub stitch_screen_prompts: Vec<String>,
+}
+
 #[derive(Serialize)]
 struct GeminiRequest {
     contents: Vec<GeminiContent>,
@@ -250,12 +266,12 @@ fn blueprints_response_schema() -> Value {
             },
             "stitchGlobalPrompt": {
                 "type": "STRING",
-                "description": "Global Aesthetic Token Prompt for Google Stitch."
+                "description": "Comprehensive Global Aesthetic Token Prompt for Google Stitch specifying exact hex palette, surface glass/elevation, borders, typography scale, spacing/radius rules, iconography, and platform chrome."
             },
             "stitchScreenPrompts": {
                 "type": "ARRAY",
                 "items": { "type": "STRING" },
-                "description": "Sequential per-screen UI prompts for Google Stitch formatted as 'Screen Title — Description'."
+                "description": "Thorough sequential per-screen and per-menu UI prompts for Google Stitch — one detailed prompt for EACH screen, view, navigation menu, modal, drawer, and dialog needed for the app, formatted as 'Screen or Menu Title — Detailed layout, hierarchy, interactive controls, and states'."
             }
         },
         "required": [
@@ -266,6 +282,24 @@ fn blueprints_response_schema() -> Value {
             "stitchGlobalPrompt",
             "stitchScreenPrompts"
         ]
+    })
+}
+
+fn enhance_stitch_response_schema() -> Value {
+    json!({
+        "type": "OBJECT",
+        "properties": {
+            "stitchGlobalPrompt": {
+                "type": "STRING",
+                "description": "Rich Global Aesthetic Token Prompt for Google Stitch covering color palette, surface treatments, typography, spacing/radii, iconography, and platform chrome."
+            },
+            "stitchScreenPrompts": {
+                "type": "ARRAY",
+                "items": { "type": "STRING" },
+                "description": "Detailed sequential prompts for every screen, view, navigation menu, context/dropdown menu, modal, drawer, and settings/onboarding dialog needed for the app, each formatted as 'Screen or Menu Title — Detailed layout regions, controls, data states, and interactions'."
+            }
+        },
+        "required": ["stitchGlobalPrompt", "stitchScreenPrompts"]
     })
 }
 
@@ -702,10 +736,16 @@ pub async fn expand_field(request: ExpandFieldRequest) -> Result<ExpandFieldResp
         return Err("Target field name is required for AI expansion.".to_string());
     }
 
+    let extra_instruction = if field_name == "stitchCustomDescription" {
+        "\nSpecial instructions for stitchCustomDescription: Flesh out the user's brief UI notes (or draft a rich UI direction from scratch if Current Value is empty) into a cohesive Google Stitch design brief. Specify visual style, layout architecture, navigation/menu structure, key screens & modals needed for the app, and interactive density tailored to targetPlatform and complexityTier."
+    } else {
+        ""
+    };
+
     let prompt = format!(
         "You are PromptForge, a concise software architecture assistant.\n\
          Given the full project context below, expand or improve ONLY the requested field.\n\
-         Adapt your suggestion specifically to targetPlatform, primaryLanguage, secondaryLanguage, and complexityTier.\n\n\
+         Adapt your suggestion specifically to targetPlatform, primaryLanguage, secondaryLanguage, and complexityTier.{extra_instruction}\n\n\
          {context}\n\n\
          Target Field: {field_name}\n\
          Current Value: {current}\n\n\
@@ -713,6 +753,7 @@ pub async fn expand_field(request: ExpandFieldRequest) -> Result<ExpandFieldResp
          - expanded_text: concrete improved text for this field\n\
          - context_used: short labels of the project context applied\n\
          - trade_offs: 1 to 3 concise trade-off notes for this recommendation",
+        extra_instruction = extra_instruction,
         context = format_context_block(&request.context),
         field_name = field_name,
         current = request.current_value.trim(),
@@ -774,11 +815,13 @@ pub async fn generate_blueprints(
     }
 
     let prompt = format!(
-        "You are PromptForge, a principal software architect.\n\
+        "You are PromptForge, a principal software architect and UI systems designer.\n\
          Generate a complete, cohesive AI-ready blueprint suite tailored strictly to \
          targetPlatform, primaryLanguage, secondaryLanguage, and complexityTier.\n\
          Include a concise stack Pros/Cons trade-off table inside planMd, platform-adapted \
-         storage/auth/IPC/packaging rules in specMd and AGENTS.md, and actionable phases in tasksMd.\n\n\
+         storage/auth/IPC/packaging rules in specMd and AGENTS.md, and actionable phases in tasksMd.\n\
+         For stitchGlobalPrompt, write a detailed Global Aesthetic Token Prompt (palette hexes, surfaces, blur/borders, typography, radii/spacing, and platform chrome).\n\
+         For stitchScreenPrompts, generate a thorough list of detailed Google Stitch UI prompts — ONE for EACH screen, view, navigation menu, context/action menu, modal, and settings/onboarding dialog needed to build this specific app (typically 6 to 12 items depending on complexityTier). Format each item as 'Screen or Menu Title — Detailed layout regions, visual hierarchy, controls, and interactive states'.\n\n\
          {context}",
         context = format_context_block(&context),
     );
@@ -810,6 +853,83 @@ pub async fn generate_blueprints(
     }
 
     Ok(bundle)
+}
+
+#[tauri::command]
+pub async fn enhance_stitch_prompts(
+    request: EnhanceStitchPromptsRequest,
+) -> Result<EnhanceStitchPromptsResponse, String> {
+    if request.context.app_name.trim().is_empty() {
+        return Err("Please enter an Application Name before enhancing Stitch prompts.".to_string());
+    }
+
+    let custom_desc = request
+        .custom_description
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("None provided — infer complete UI architecture from project context.");
+
+    let existing_screens = if request.current_screen_prompts.is_empty() {
+        "None yet".to_string()
+    } else {
+        request
+            .current_screen_prompts
+            .iter()
+            .enumerate()
+            .map(|(i, s)| format!("{}. {}", i + 1, s.trim()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+
+    let prompt = format!(
+        "You are PromptForge's Google Stitch UI Prompt Architect.\n\
+         Flesh out and enhance the Google Stitch prompt suite for the application below.\n\
+         Adapt all surfaces, navigation patterns, window chrome, and density strictly to \
+         targetPlatform, primaryLanguage, secondaryLanguage, and complexityTier.\n\n\
+         Project Context:\n{context}\n\n\
+         User's Custom Stitch Direction (honor and weave in every detail if provided):\n{custom_desc}\n\n\
+         Current Global Token Prompt:\n{current_global}\n\n\
+         Current Screen Prompts:\n{existing_screens}\n\n\
+         Requirements:\n\
+         1. Return a rich, production-grade stitchGlobalPrompt covering exact color tokens, surface glass/elevation, border treatments, typography scale, radii/spacing, status pills, and platform chrome.\n\
+         2. Return stitchScreenPrompts as a complete, sequential list with ONE detailed prompt for EACH screen, primary view, navigation menu/bar/drawer, dropdown/context menu, modal, and onboarding/settings dialog needed for this app (typically 6 to 12+ items matching the app's scope and complexityTier).\n\
+         3. Format every entry strictly as 'Screen or Menu Title — <detailed description of layout regions, visual hierarchy, specific interactive controls, labels, and empty/loading/active states>'.",
+        context = format_context_block(&request.context),
+        custom_desc = custom_desc,
+        current_global = request.current_global_prompt.trim(),
+        existing_screens = existing_screens,
+    );
+
+    let raw_json = call_gemini_structured(
+        prompt,
+        0.35,
+        enhance_stitch_response_schema(),
+        Duration::from_secs(BLUEPRINTS_REQUEST_TIMEOUT_SECS),
+    )
+    .await?;
+
+    let parsed: EnhanceStitchPromptsResponse = serde_json::from_str(&raw_json).map_err(|_| {
+        "Gemini returned malformed JSON for Stitch prompt enhancement. Please try again."
+            .to_string()
+    })?;
+
+    let stitch_global_prompt = parsed.stitch_global_prompt.trim().to_string();
+    let stitch_screen_prompts: Vec<String> = parsed
+        .stitch_screen_prompts
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    if stitch_global_prompt.is_empty() || stitch_screen_prompts.is_empty() {
+        return Err("Gemini returned an incomplete Stitch prompt suite. Please try again.".to_string());
+    }
+
+    Ok(EnhanceStitchPromptsResponse {
+        stitch_global_prompt,
+        stitch_screen_prompts,
+    })
 }
 
 #[cfg(test)]
@@ -872,6 +992,18 @@ mod tests {
         let bundle: BlueprintBundle = serde_json::from_str(bp_json).unwrap();
         assert_eq!(bundle.spec_md, "# Spec");
         assert_eq!(bundle.stitch_screen_prompts.len(), 1);
+
+        let stitch_schema = enhance_stitch_response_schema();
+        let stitch_req = stitch_schema["required"].as_array().unwrap();
+        assert!(stitch_req.iter().any(|v| v == "stitchGlobalPrompt"));
+        assert!(stitch_req.iter().any(|v| v == "stitchScreenPrompts"));
+
+        let enhance_json = r##"{
+            "stitchGlobalPrompt": "Theme: #0F0C1B",
+            "stitchScreenPrompts": ["App Shell — Top bar & workspace", "Settings Modal — Vault & theme"]
+        }"##;
+        let enhanced: EnhanceStitchPromptsResponse = serde_json::from_str(enhance_json).unwrap();
+        assert_eq!(enhanced.stitch_screen_prompts.len(), 2);
     }
 
     #[test]
