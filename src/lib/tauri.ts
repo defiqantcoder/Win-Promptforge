@@ -9,6 +9,7 @@ import type {
   ExpandFieldRequest,
   ExpandFieldResponse,
   ParseStitchZipRequest,
+  PreExportValidationResult,
   ProjectContext,
   SaveBlueprintsRequest,
   SaveBlueprintsResult,
@@ -92,6 +93,40 @@ export async function enhanceStitchPrompts(
     throw new Error("AI Stitch enhancement requires the PromptForge desktop runtime.");
   }
   return invoke<EnhanceStitchPromptsResponse>("enhance_stitch_prompts", { request });
+}
+
+export async function syncBlueprintsWithDesign(
+  bundle: BlueprintBundle,
+  summary: StitchZipSummary
+): Promise<BlueprintBundle> {
+  if (!isTauriRuntime()) {
+    return bundle;
+  }
+  return invoke<BlueprintBundle>("sync_blueprints_with_design", { bundle, summary });
+}
+
+export async function syncDesignMarkdown(
+  bundle: BlueprintBundle,
+  designMd: string,
+  summary?: StitchZipSummary | null
+): Promise<BlueprintBundle> {
+  if (!isTauriRuntime()) {
+    return bundle;
+  }
+  return invoke<BlueprintBundle>("sync_design_markdown", {
+    bundle,
+    designMd,
+    summary: summary ?? null,
+  });
+}
+
+export async function validateBlueprintsForExport(
+  bundle: BlueprintBundle
+): Promise<PreExportValidationResult> {
+  if (!isTauriRuntime()) {
+    return { passed: true, blockingCount: 0, diagnostics: [] };
+  }
+  return invoke<PreExportValidationResult>("validate_blueprints_for_export", { bundle });
 }
 
 export async function pickStitchZipFile(): Promise<string | null> {
@@ -229,6 +264,7 @@ function isValidBlueprintBundle(value: unknown): value is SavedProjectDraft["blu
     typeof value.planMd === "string" &&
     typeof value.tasksMd === "string" &&
     typeof value.agentsMd === "string" &&
+    (value.promptsMd === undefined || typeof value.promptsMd === "string") &&
     (value.designMd === undefined || value.designMd === null || typeof value.designMd === "string") &&
     typeof value.stitchGlobalPrompt === "string" &&
     isStringArray(value.stitchScreenPrompts)
@@ -256,7 +292,16 @@ function readBrowserFallbackDrafts(): SavedProjectDraft[] {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isValidSavedProjectDraft).slice(0, MAX_SAVED_DRAFTS);
+    return parsed
+      .filter(isValidSavedProjectDraft)
+      .map((d) => ({
+        ...d,
+        blueprints: {
+          ...d.blueprints,
+          promptsMd: typeof d.blueprints.promptsMd === "string" ? d.blueprints.promptsMd : "",
+        },
+      }))
+      .slice(0, MAX_SAVED_DRAFTS);
   } catch {
     return [];
   }

@@ -33,7 +33,7 @@ const SHORTCUT_GROUPS: Array<{
   {
     group: "Navigation & View",
     items: [
-      { keys: "Ctrl + 1–6", description: "Switch spec, plan, tasks, AGENTS, design, Stitch" },
+      { keys: "Ctrl + 1–7", description: "Switch spec, plan, tasks, AGENTS, prompts, design, Stitch" },
       { keys: "Ctrl + M", description: "Toggle Raw Markdown editor" },
       { keys: "Ctrl + \\", description: "Toggle split Input Deck visibility" },
       { keys: "Shift + Alt + R", description: "Reveal active file in File Explorer" },
@@ -57,8 +57,8 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
       aria-labelledby="shortcuts-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-gutter-lg backdrop-blur-sm"
     >
-      <div className="flex w-full max-w-lg flex-col gap-gutter-md rounded-lg border border-dark-outline-variant bg-dark-surface-container p-gutter-xl shadow-2xl">
-        <div className="flex items-center justify-between gap-gutter-sm">
+      <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-dark-outline-variant bg-dark-surface-container shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between gap-gutter-sm border-b border-dark-outline-variant/60 px-gutter-xl pb-gutter-md pt-gutter-xl">
           <div>
             <h2 id="shortcuts-modal-title" className="font-headline text-title-md text-dark-on-surface">
               Keyboard Shortcuts
@@ -67,7 +67,7 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
               Press <span className="font-mono text-dark-primary">Esc</span> to close
             </p>
           </div>
-          <InfoTooltip text="Close shortcuts overlay">
+          <InfoTooltip side="bottom" align="right" text="Close shortcuts overlay">
             <button
               type="button"
               aria-label="Close shortcuts"
@@ -79,7 +79,7 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
           </InfoTooltip>
         </div>
 
-        <div className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto pr-1">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-gutter-xl py-gutter-md">
           {SHORTCUT_GROUPS.map((section) => (
             <div key={section.group} className="flex flex-col gap-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8479A6]">

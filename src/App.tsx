@@ -18,6 +18,7 @@ import {
   applyAcceptDiff,
   applyRevertDiff,
   applySectionReplacement,
+  mergeSyncedDesignState,
   type EnhanceSelectionTarget,
 } from "./lib/diffState";
 import {
@@ -43,6 +44,8 @@ import {
   pickZipSavePath,
   revealInExplorer,
   saveProjectDraft,
+  syncBlueprintsWithDesign,
+  syncDesignMarkdown,
 } from "./lib/tauri";
 import type {
   AiProviderConfig,
@@ -63,7 +66,15 @@ interface WorkspaceSnapshot {
 }
 
 const MAX_HISTORY = 20;
-const TAB_ORDER: BlueprintTab[] = ["spec", "plan", "tasks", "agents", "design", "stitch"];
+const TAB_ORDER: BlueprintTab[] = [
+  "spec",
+  "plan",
+  "tasks",
+  "agents",
+  "prompts",
+  "design",
+  "stitch",
+];
 const THEME_STORAGE_KEY = "promptforge.themePreset.v1";
 const MICA_STORAGE_KEY = "promptforge.micaEnabled.v1";
 
@@ -146,6 +157,8 @@ function updateBlueprintTab(
       return { ...bundle, tasksMd: value };
     case "agents":
       return { ...bundle, agentsMd: value };
+    case "prompts":
+      return { ...bundle, promptsMd: value };
     case "design":
       return { ...bundle, designMd: value };
   }
@@ -267,6 +280,7 @@ export default function App() {
         if (drafts.length > 0 && !userEditedSinceMountRef.current) {
           const latest = drafts[0];
           skipNextAutosaveRef.current = true;
+          invalidateDesignSync();
           setActiveDraftId(latest.id);
           setContext(latest.context);
           setBlueprints(latest.blueprints);
@@ -345,6 +359,7 @@ export default function App() {
       pushHistory(workspaceRef.current);
       userEditedSinceMountRef.current = true;
       skipNextAutosaveRef.current = true;
+      invalidateDesignSync();
       setActiveDraftId(draft.id);
       setContext(draft.context);
       setBlueprints(draft.blueprints);
@@ -382,10 +397,55 @@ export default function App() {
     [pushHistory]
   );
 
-  const handleEditMarkdown = useCallback((tab: FileTab, nextContent: string) => {
-    userEditedSinceMountRef.current = true;
-    setBlueprints((prev) => updateBlueprintTab(prev, tab, nextContent));
+  const designSyncTimerRef = useRef<number | null>(null);
+  const designSyncSeqRef = useRef(0);
+
+  const invalidateDesignSync = useCallback(() => {
+    designSyncSeqRef.current += 1;
+    if (designSyncTimerRef.current !== null) {
+      window.clearTimeout(designSyncTimerRef.current);
+      designSyncTimerRef.current = null;
+    }
   }, []);
+
+  useEffect(() => {
+    return () => {
+      designSyncSeqRef.current += 1;
+      if (designSyncTimerRef.current !== null) {
+        window.clearTimeout(designSyncTimerRef.current);
+        designSyncTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleEditMarkdown = useCallback(
+    (tab: FileTab, nextContent: string) => {
+      userEditedSinceMountRef.current = true;
+      invalidateDesignSync();
+      const seq = designSyncSeqRef.current;
+      setBlueprints((prev) => updateBlueprintTab(prev, tab, nextContent));
+      if (tab === "design") {
+        designSyncTimerRef.current = window.setTimeout(() => {
+          designSyncTimerRef.current = null;
+          if (seq !== designSyncSeqRef.current) return;
+          void syncDesignMarkdown(
+            workspaceRef.current.blueprints,
+            nextContent,
+            stitchSummary
+          )
+            .then((synced) => {
+              if (seq !== designSyncSeqRef.current) return;
+              setBlueprints((prev) => {
+                if (seq !== designSyncSeqRef.current) return prev;
+                return mergeSyncedDesignState(prev, synced);
+              });
+            })
+            .catch(() => {});
+        }, 450);
+      }
+    },
+    [invalidateDesignSync, stitchSummary]
+  );
 
   const handleUndo = useCallback(() => {
     const stack = undoStackRef.current;
@@ -401,10 +461,11 @@ export default function App() {
     redoStackRef.current = nextRedo;
     setUndoStack(nextUndo);
     setRedoStack(nextRedo);
+    invalidateDesignSync();
     setContext(last.context);
     setBlueprints(last.blueprints);
     notify("Undid last change.");
-  }, [notify]);
+  }, [invalidateDesignSync, notify]);
 
   const handleRedo = useCallback(() => {
     const stack = redoStackRef.current;
@@ -420,10 +481,11 @@ export default function App() {
     redoStackRef.current = nextRedo;
     setRedoStack(nextRedo);
     setUndoStack(nextUndo);
+    invalidateDesignSync();
     setContext(next.context);
     setBlueprints(next.blueprints);
     notify("Redid change.");
-  }, [notify]);
+  }, [invalidateDesignSync, notify]);
 
   const handleFormatVariables = useCallback(() => {
     userEditedSinceMountRef.current = true;
@@ -434,16 +496,18 @@ export default function App() {
       appIdea: prev.appIdea.trim().replace(/\s+/g, " "),
       authSecurity: prev.authSecurity.trim().replace(/\s+/g, " "),
     }));
+    invalidateDesignSync();
     setBlueprints((prev) => ({
       ...prev,
       specMd: prev.specMd.trim(),
       planMd: prev.planMd.trim(),
       tasksMd: prev.tasksMd.trim(),
       agentsMd: prev.agentsMd.trim(),
+      promptsMd: prev.promptsMd.trim(),
       designMd: prev.designMd ? prev.designMd.trim() : prev.designMd,
     }));
     notify("Formatted workspace variables and Markdown whitespace.");
-  }, [notify, pushHistory]);
+  }, [invalidateDesignSync, notify, pushHistory]);
 
   const handleGenerateAll = useCallback(async () => {
     if (isGenerating) return;
@@ -457,11 +521,15 @@ export default function App() {
       const nextTasks = stitchSummary
         ? syncStitchScreensIntoTasks(result.tasksMd, stitchSummary)
         : result.tasksMd;
-      const merged: BlueprintBundle = {
+      let merged: BlueprintBundle = {
         ...result,
         tasksMd: nextTasks,
         designMd: result.designMd ?? workspaceRef.current.blueprints.designMd,
       };
+      if (stitchSummary) {
+        merged = await syncBlueprintsWithDesign(merged, stitchSummary);
+      }
+      invalidateDesignSync();
       setBlueprints(merged);
       void saveProjectDraft({
         id: activeDraftId,
@@ -506,7 +574,7 @@ export default function App() {
         pushHistory(current);
         setPreviousBlueprints(current.blueprints);
         setStitchSummary(summary);
-        const merged: BlueprintBundle = {
+        const preSynced: BlueprintBundle = {
           ...current.blueprints,
           designMd: summary.designMd,
           tasksMd: syncStitchScreensIntoTasks(current.blueprints.tasksMd, summary),
@@ -515,6 +583,8 @@ export default function App() {
             summary
           ),
         };
+        const merged = await syncBlueprintsWithDesign(preSynced, summary);
+        invalidateDesignSync();
         setBlueprints(merged);
         void saveProjectDraft({
           id: activeDraftId,
@@ -647,6 +717,7 @@ export default function App() {
         userEditedSinceMountRef.current = true;
         pushHistory(workspaceRef.current);
         setPreviousBlueprints(workspaceRef.current.blueprints);
+        invalidateDesignSync();
         setBlueprints((prev) => updateBlueprintTab(prev, fileTab, applied.content));
         const providerLabel =
           aiConfig.provider === "ollama"
@@ -677,10 +748,12 @@ export default function App() {
         currentGlobalPrompt: current.blueprints.stitchGlobalPrompt,
         currentScreenPrompts: current.blueprints.stitchScreenPrompts,
         customDescription: stitchCustomDescription.trim() || null,
+        aiConfig,
       });
       userEditedSinceMountRef.current = true;
       pushHistory(current);
       setPreviousBlueprints(current.blueprints);
+      invalidateDesignSync();
       const merged: BlueprintBundle = {
         ...current.blueprints,
         stitchGlobalPrompt: result.stitchGlobalPrompt,
@@ -696,8 +769,12 @@ export default function App() {
       })
         .then(setSavedDrafts)
         .catch(() => {});
+      const providerLabel =
+        aiConfig.provider === "ollama"
+          ? `Ollama (${aiConfig.ollamaModel || DEFAULT_OLLAMA_MODEL})`
+          : "Gemini";
       notify(
-        `Enhanced Stitch suite with ${result.stitchScreenPrompts.length} detailed screen & menu prompts.`
+        `Enhanced Stitch suite via ${providerLabel} with ${result.stitchScreenPrompts.length} detailed screen & menu prompts.`
       );
     } catch (err) {
       notify(errMsg(err, "Failed to enhance Stitch prompts."), "error");
@@ -706,6 +783,8 @@ export default function App() {
     }
   }, [
     activeDraftId,
+    aiConfig,
+    invalidateDesignSync,
     isEnhancingStitch,
     isFleshingOutStitch,
     lastSavedFolder,
@@ -858,6 +937,7 @@ export default function App() {
     const freshId = `draft-${Date.now()}`;
     setActiveDraftId(freshId);
     setContext(INITIAL_CONTEXT);
+    invalidateDesignSync();
     setBlueprints(DEFAULT_BLUEPRINTS);
     setStitchSummary(null);
     setStitchCustomDescription("");

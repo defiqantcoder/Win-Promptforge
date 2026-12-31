@@ -4,9 +4,10 @@ import {
   applyAcceptDiff,
   applyRevertDiff,
   applySectionReplacement,
+  mergeSyncedDesignState,
   type PendingDiffMap,
 } from "./diffState.ts";
-import type { ProjectContext } from "../types/promptforge.ts";
+import type { BlueprintBundle, ProjectContext } from "../types/promptforge.ts";
 
 const BASE_CONTEXT: ProjectContext = {
   appName: "PromptForge",
@@ -81,4 +82,37 @@ test("applySectionReplacement refuses ambiguous duplicate text without an explic
   const res = applySectionReplacement(doc, { text: "- Shared bullet" }, "- New");
   assert.ok(res.error);
   assert.equal(res.content, doc);
+});
+
+test("mergeSyncedDesignState preserves concurrent edits while applying Stitch and stale warnings", () => {
+  const latest: BlueprintBundle = {
+    specMd: "# Spec\nLatest user edit in spec.md",
+    planMd: "# Plan\nLatest plan edit\n\n## [STALE DESIGN SYNC WARNING]\n- [STALE] old warning",
+    tasksMd: "- [ ] Latest task edit",
+    agentsMd: "# AGENTS\nLatest agent edit",
+    promptsMd: "# Prompts",
+    designMd: "# Design\nUpdated design content",
+    stitchGlobalPrompt: "Old global",
+    stitchScreenPrompts: ["Old screen"],
+  };
+  const synced: BlueprintBundle = {
+    specMd: "# Spec\nStale snapshot\n\n## [STALE DESIGN SYNC WARNING]\n- [STALE] #FF0000",
+    planMd: "# Plan\nStale snapshot",
+    tasksMd: "- [ ] Stale task",
+    agentsMd: "# AGENTS\nStale snapshot",
+    promptsMd: "# Prompts",
+    designMd: "# Design\nOlder design snapshot",
+    stitchGlobalPrompt: "New global tokens",
+    stitchScreenPrompts: ["New screen"],
+  };
+
+  const merged = mergeSyncedDesignState(latest, synced);
+  assert.equal(merged.tasksMd, latest.tasksMd);
+  assert.equal(merged.designMd, latest.designMd);
+  assert.ok(merged.specMd.startsWith("# Spec\nLatest user edit in spec.md"));
+  assert.ok(merged.specMd.includes("## [STALE DESIGN SYNC WARNING]\n- [STALE] #FF0000"));
+  assert.equal(merged.planMd, "# Plan\nLatest plan edit");
+  assert.equal(merged.agentsMd, "# AGENTS\nLatest agent edit");
+  assert.equal(merged.stitchGlobalPrompt, "New global tokens");
+  assert.deepEqual(merged.stitchScreenPrompts, ["New screen"]);
 });

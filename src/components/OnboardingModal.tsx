@@ -67,9 +67,9 @@ export function OnboardingModal({
           backgroundImage:
             "radial-gradient(ellipse 70% 40% at 50% 0%, rgba(168, 85, 247, 0.16), transparent 70%), linear-gradient(180deg, rgba(26, 19, 49, 0.97) 0%, rgba(15, 12, 27, 0.99) 100%)",
         }}
-        className="flex w-full max-w-[560px] flex-col gap-5 rounded-[14px] border border-[#A78BFA]/25 p-6 shadow-[0_24px_60px_rgba(5,3,14,0.82),inset_0_1px_0_rgba(255,255,255,0.08)]"
+        className="flex max-h-[calc(100vh-2rem)] w-full max-w-[560px] flex-col overflow-hidden rounded-[14px] border border-[#A78BFA]/25 shadow-[0_24px_60px_rgba(5,3,14,0.82),inset_0_1px_0_rgba(255,255,255,0.08)]"
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[#A78BFA]/[0.12] px-6 pb-4 pt-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-[#C084FC]/45 bg-[#A855F7]/20 text-[#E9D5FF]">
               <SparkSolidIcon className="h-5 w-5" />
@@ -83,7 +83,7 @@ export function OnboardingModal({
               </p>
             </div>
           </div>
-          <InfoTooltip text="Skip setup for now">
+          <InfoTooltip side="bottom" align="right" text="Skip setup for now">
             <button
               type="button"
               aria-label="Close welcome modal"
@@ -94,6 +94,8 @@ export function OnboardingModal({
             </button>
           </InfoTooltip>
         </div>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4">
 
         {/* 3-Step Horizontal Checklist */}
         <div className="grid grid-cols-3 gap-2.5">
@@ -192,8 +194,9 @@ export function OnboardingModal({
             {error}
           </p>
         )}
+        </div>
 
-        <div className="flex items-center justify-end gap-2.5 pt-1">
+        <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-[#A78BFA]/[0.12] bg-[#0A0714]/[0.38] px-6 pb-5 pt-3.5">
           <button
             type="button"
             onClick={onClose}

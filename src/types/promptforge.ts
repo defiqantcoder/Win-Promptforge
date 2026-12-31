@@ -2,7 +2,14 @@ export type TargetPlatform = "Android" | "Web App" | "Windows" | "Ubuntu";
 
 export type ComplexityTier = "Simple" | "Balanced" | "Pro";
 
-export type BlueprintTab = "spec" | "plan" | "tasks" | "agents" | "design" | "stitch";
+export type BlueprintTab =
+  | "spec"
+  | "plan"
+  | "tasks"
+  | "agents"
+  | "prompts"
+  | "design"
+  | "stitch";
 
 export type ExpandableField =
   | "appName"
@@ -57,6 +64,7 @@ export interface BlueprintBundle {
   planMd: string;
   tasksMd: string;
   agentsMd: string;
+  promptsMd: string;
   designMd?: string | null;
   stitchGlobalPrompt: string;
   stitchScreenPrompts: string[];
@@ -67,11 +75,26 @@ export interface EnhanceStitchPromptsRequest {
   currentGlobalPrompt: string;
   currentScreenPrompts: string[];
   customDescription?: string | null;
+  aiConfig?: AiProviderConfig;
 }
 
 export interface EnhanceStitchPromptsResponse {
   stitchGlobalPrompt: string;
   stitchScreenPrompts: string[];
+}
+
+export interface PreExportDiagnostic {
+  severity: string;
+  file: string;
+  code: string;
+  message: string;
+  remediation: string;
+}
+
+export interface PreExportValidationResult {
+  passed: boolean;
+  blockingCount: number;
+  diagnostics: PreExportDiagnostic[];
 }
 
 export interface ParseStitchZipRequest {

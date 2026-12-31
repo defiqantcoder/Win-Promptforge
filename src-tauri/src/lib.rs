@@ -8,6 +8,7 @@ use commands::fs_cmd::{
 };
 use commands::gemini_cmd::{
     enhance_stitch_prompts, expand_field, generate_blueprints, list_ollama_models,
+    sync_blueprints_with_design, sync_design_markdown, validate_blueprints_for_export,
 };
 use commands::keyring_cmd::{delete_api_key, has_api_key, set_api_key};
 use commands::stitch_zip_cmd::parse_stitch_zip;
@@ -32,6 +33,9 @@ pub fn run() {
             generate_blueprints,
             list_ollama_models,
             enhance_stitch_prompts,
+            sync_blueprints_with_design,
+            sync_design_markdown,
+            validate_blueprints_for_export,
             save_all_blueprints,
             export_blueprints_zip,
             open_output_folder,

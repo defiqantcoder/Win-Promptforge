@@ -124,8 +124,8 @@ export function SettingsModal({
       aria-labelledby="settings-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-gutter-lg backdrop-blur-sm"
     >
-      <div className="flex max-h-[90vh] w-full max-w-lg flex-col gap-gutter-md overflow-y-auto rounded-lg border border-dark-outline-variant bg-dark-surface-container p-gutter-xl shadow-2xl">
-        <div className="flex items-start justify-between gap-gutter-sm">
+      <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-dark-outline-variant bg-dark-surface-container shadow-2xl">
+        <div className="flex shrink-0 items-start justify-between gap-gutter-sm border-b border-dark-outline-variant/60 px-gutter-xl pb-gutter-md pt-gutter-xl">
           <div className="flex items-center gap-gutter-sm">
             <div className="flex h-8 w-8 items-center justify-center rounded-sm border border-electric-violet bg-grape-hover text-dark-primary">
               <KeyIcon />
@@ -139,7 +139,7 @@ export function SettingsModal({
               </p>
             </div>
           </div>
-          <InfoTooltip text="Close settings dialog">
+          <InfoTooltip side="bottom" align="right" text="Close settings dialog">
             <button
               type="button"
               aria-label="Close settings"
@@ -150,6 +150,9 @@ export function SettingsModal({
             </button>
           </InfoTooltip>
         </div>
+
+        {/* Scrollable Body */}
+        <div className="flex min-h-0 flex-1 flex-col gap-gutter-md overflow-y-auto px-gutter-xl py-gutter-md">
 
         {/* AI Provider Selector */}
         <div className="flex flex-col gap-2.5 rounded-default border border-dark-outline-variant bg-dark-surface-container-low p-gutter-md">
@@ -167,7 +170,7 @@ export function SettingsModal({
               aria-label="AI provider"
               className="inline-flex h-7 items-center rounded-full border border-[#A78BFA]/[0.22] bg-[#0C0918]/80 p-[2px]"
             >
-              <InfoTooltip text="Use Google Gemini API with Windows Credential Manager">
+              <InfoTooltip align="right" text="Use Google Gemini API with Windows Credential Manager">
                 <button
                   type="button"
                   role="radio"
@@ -182,7 +185,7 @@ export function SettingsModal({
                   Gemini
                 </button>
               </InfoTooltip>
-              <InfoTooltip text="Use a local Ollama server instead of Gemini">
+              <InfoTooltip align="right" text="Use a local Ollama server instead of Gemini">
                 <button
                   type="button"
                   role="radio"
@@ -236,10 +239,11 @@ export function SettingsModal({
           </div>
 
           <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Theme preset">
-            {THEME_OPTIONS.map((t) => {
+            {THEME_OPTIONS.map((t, idx) => {
               const selected = themePreset === t.id;
+              const align = idx === 0 ? "left" : idx === THEME_OPTIONS.length - 1 ? "right" : "center";
               return (
-                <InfoTooltip key={t.id} text={`Switch workspace theme to ${t.name}`} className="w-full">
+                <InfoTooltip key={t.id} align={align} text={`Switch workspace theme to ${t.name}`} className="w-full">
                   <button
                     type="button"
                     role="radio"
@@ -307,7 +311,8 @@ export function SettingsModal({
         </div>
 
         {isOllama ? (
-          <div className="flex flex-col gap-gutter-md">
+          <>
+            <div className="flex flex-col gap-gutter-md">
             <div className="rounded-default border border-dark-outline-variant bg-dark-surface-container-low p-gutter-md text-body-sm text-mint-status">
               Prompts stay 100% local on your machine via Ollama. Make sure Ollama is running and
               your chosen model is pulled locally.
@@ -388,19 +393,8 @@ export function SettingsModal({
                 {ollamaError}
               </p>
             )}
-
-            <div className="flex items-center justify-end gap-gutter-xs pt-gutter-xs">
-              <InfoTooltip text="Close settings and keep current Ollama configuration">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="h-8 rounded-default bg-electric-violet px-gutter-md font-label text-label-sm font-semibold text-dark-background hover:bg-dark-primary-container"
-                >
-                  Done
-                </button>
-              </InfoTooltip>
             </div>
-          </div>
+          </>
         ) : (
           <>
             <div className="rounded-default border border-dark-outline-variant bg-dark-surface-container-low p-gutter-md text-body-sm text-mint-status">
@@ -408,7 +402,7 @@ export function SettingsModal({
               never returned to React, logged, or stored in localStorage.
             </div>
 
-            <form onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-gutter-md">
+            <form id="settings-gemini-form" onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-gutter-md">
               <label className="flex flex-col gap-gutter-xs">
                 <span className="font-label text-label-md text-dark-on-surface">
                   {hasApiKey ? "Replace Gemini API Key" : "Gemini API Key"}
@@ -429,44 +423,63 @@ export function SettingsModal({
                   {error}
                 </p>
               )}
-
-              <div className="flex items-center justify-between gap-gutter-sm pt-gutter-xs">
-                {hasApiKey ? (
-                  <InfoTooltip text="Delete stored Gemini API key from Windows Credential Manager">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleDelete()}
-                      className="h-8 rounded-default border border-dark-outline-variant bg-dark-surface-container-low px-gutter-md font-label text-label-sm text-dark-error hover:bg-grape-hover disabled:opacity-50"
-                    >
-                      Remove Key
-                    </button>
-                  </InfoTooltip>
-                ) : (
-                  <span className="font-label text-label-sm text-amber-warning">No key stored</span>
-                )}
-
-                <div className="flex items-center gap-gutter-xs">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={onClose}
-                    className="h-8 rounded-default border border-dark-outline-variant bg-dark-surface-container-low px-gutter-md font-label text-label-sm text-dark-on-surface-variant hover:bg-grape-hover"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="h-8 rounded-default bg-electric-violet px-gutter-md font-label text-label-sm font-semibold text-dark-background hover:bg-dark-primary-container disabled:opacity-50"
-                  >
-                    {busy ? "Saving..." : "Save to Vault"}
-                  </button>
-                </div>
-              </div>
             </form>
           </>
         )}
+        </div>
+
+        {/* Pinned Footer */}
+        <footer className="flex shrink-0 items-center justify-between gap-gutter-sm border-t border-dark-outline-variant/60 bg-dark-surface-container-lowest/40 px-gutter-xl pb-gutter-xl pt-gutter-md">
+          {isOllama ? (
+            <div className="flex w-full items-center justify-end gap-gutter-xs">
+              <InfoTooltip align="right" text="Close settings and keep current Ollama configuration">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-8 rounded-default bg-electric-violet px-gutter-md font-label text-label-sm font-semibold text-dark-background hover:bg-dark-primary-container"
+                >
+                  Done
+                </button>
+              </InfoTooltip>
+            </div>
+          ) : (
+            <>
+              {hasApiKey ? (
+                <InfoTooltip align="left" text="Delete stored Gemini API key from Windows Credential Manager">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleDelete()}
+                    className="h-8 rounded-default border border-dark-outline-variant bg-dark-surface-container-low px-gutter-md font-label text-label-sm text-dark-error hover:bg-grape-hover disabled:opacity-50"
+                  >
+                    Remove Key
+                  </button>
+                </InfoTooltip>
+              ) : (
+                <span className="font-label text-label-sm text-amber-warning">No key stored</span>
+              )}
+
+              <div className="flex items-center gap-gutter-xs">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onClose}
+                  className="h-8 rounded-default border border-dark-outline-variant bg-dark-surface-container-low px-gutter-md font-label text-label-sm text-dark-on-surface-variant hover:bg-grape-hover"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="settings-gemini-form"
+                  disabled={busy}
+                  className="h-8 rounded-default bg-electric-violet px-gutter-md font-label text-label-sm font-semibold text-dark-background hover:bg-dark-primary-container disabled:opacity-50"
+                >
+                  {busy ? "Saving..." : "Save to Vault"}
+                </button>
+              </div>
+            </>
+          )}
+        </footer>
       </div>
     </div>
   );

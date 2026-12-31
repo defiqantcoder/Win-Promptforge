@@ -237,6 +237,40 @@ export function syncStitchScreensIntoPrompts(
   });
 }
 
+export const DEFAULT_PROMPTS_MD = `# PromptForge — AI Coding Agent Prompts (\`prompts.md\`)
+
+## 1. Kickoff / Repo Scaffold Prompt
+\`\`\`\`text
+Read spec.md, plan.md, tasks.md, AGENTS.md, and design.md before making edits. Scaffold the repository structure matching spec.md, keep API keys exclusively in Windows Credential Manager via keyring-rs, and never write plaintext secrets to disk or logs.
+\`\`\`\`
+
+## 2. Per-Phase Implementation Prompts
+
+### 2.1 Phase 1: Rust IPC & Keyring Bridge
+\`\`\`\`text
+Implement set_api_key, has_api_key, and delete_api_key inside src-tauri/src/commands/keyring_cmd.rs using keyring-rs, plus sanitized Gemini/Ollama requests in gemini_cmd.rs. Mock external network/keyring I/O in unit tests and confirm cargo test passes.
+\`\`\`\`
+
+### 2.2 Phase 2: Split-Pane Workstation & AI Spark
+\`\`\`\`text
+Wire Input Deck state in src/App.tsx and src/components/InputDeck.tsx to BlueprintConsole.tsx with inline AI diff Accept/Revert controls and Ctrl+1–7 tab navigation. Run npm run test and npm run build after changes.
+\`\`\`\`
+
+### 2.3 Phase 3: Stitch Studio ZIP Importer
+\`\`\`\`text
+Parse Stitch .zip exports in memory inside src-tauri/src/commands/stitch_zip_cmd.rs with zero temp files, sync canonical tokens into design.md and stitch-prompt.txt, and surface unresolved drift in ExportConfirmModal.tsx.
+\`\`\`\`
+
+## 3. Security & Test Verification Prompt
+\`\`\`\`text
+Audit owned vs forbidden paths in AGENTS.md, verify zero plaintext secrets or unredacted API keys in logs/console output, confirm all external I/O is mocked in tests, and run: npm run test, npm run build, cargo check, and cargo test (inside src-tauri).
+\`\`\`\`
+
+## 4. Troubleshooting / Rollback Prompt
+\`\`\`\`text
+If generation, Stitch sync, or export fails, inspect pre-export validation diagnostics first, revert incomplete temp-file swaps cleanly, preserve user edits via undo/revert history, and re-run the failing unit test suite before retrying.
+\`\`\`\``;
+
 export const DEFAULT_BLUEPRINTS: BlueprintBundle = {
   specMd: `# PromptForge — Technical Specification (Windows 11)
 
@@ -250,7 +284,7 @@ export const DEFAULT_BLUEPRINTS: BlueprintBundle = {
 - Zero plaintext \`.env\` or JSON secret caches written to \`%APPDATA%\`
 
 ## 3. Deliverable Artifacts
-- Generates \`spec.md\`, \`plan.md\`, \`tasks.md\`, \`AGENTS.md\`, \`design.md\`, and \`stitch-prompt.txt\`
+- Generates \`spec.md\`, \`plan.md\`, \`tasks.md\`, \`AGENTS.md\`, \`prompts.md\`, \`design.md\`, and \`stitch-prompt.txt\`
 - In-memory Stitch \`.zip\` importer syncs extracted \`design.md\` tokens directly`,
   planMd: `# Phase 1: Rust IPC & Keyring Bridge
 - Implement \`set_api_key\`, \`has_api_key\`, and \`delete_api_key\` backed by \`keyring\`.
@@ -270,6 +304,7 @@ export const DEFAULT_BLUEPRINTS: BlueprintBundle = {
 - Never persist API keys to disk; always invoke \`keyring::Entry::new("PromptForge", "gemini_api_key")\`.
 - Keep all UI components aligned to Purple Glass semantic tokens (\`#0F0C1B\`).
 - Run \`cargo check\` inside \`src-tauri\` after backend changes.`,
+  promptsMd: DEFAULT_PROMPTS_MD,
   designMd: DEFAULT_DESIGN_MD,
   stitchGlobalPrompt:
     "Theme: #0F0C1B Purple Glass obsidian-violet dark mode • Surfaces: translucent grape-glass panels (#191230/72, #1E1636/62) with 24px backdrop blur & 1px #A78BFA/20 borders • Accents: #A855F7 electric violet primary CTAs, #C084FC AI spark glow, #34D399 mint status & diff-accept pills, #F59E0B amber warning • Typography: Space Grotesk (headlines), Geist (UI controls), Space Mono (code, tokens, line numbers) • Radii: 8px–12px cards, 999px status pills • Chrome: slim native Windows 11 frameless title bar with subtle top-edge inner highlight.",

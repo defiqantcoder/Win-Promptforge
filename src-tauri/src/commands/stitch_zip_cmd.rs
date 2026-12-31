@@ -241,7 +241,7 @@ fn is_hex_digit(c: u8) -> bool {
     c.is_ascii_hexdigit()
 }
 
-fn normalize_hex(raw: &str) -> Option<String> {
+pub(crate) fn normalize_hex(raw: &str) -> Option<String> {
     let bytes = raw.as_bytes();
     match bytes.len() {
         6 if bytes.iter().all(|&b| is_hex_digit(b)) => {

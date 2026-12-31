@@ -9,7 +9,7 @@ import type {
   StitchZipSummary,
 } from "../types/promptforge";
 import { EditorContextMenu } from "./EditorContextMenu";
-import { CopyIcon, RefreshIcon, SaveIcon, SparkIcon } from "./Icons";
+import { CopyIcon, RefreshIcon, SaveIcon, SparkIcon, SparkSolidIcon } from "./Icons";
 import { InfoTooltip } from "./InfoTooltip";
 import { StitchPanel } from "./StitchPanel";
 
@@ -49,6 +49,7 @@ const FILE_TABS: Array<{ id: FileTab; label: string }> = [
   { id: "plan", label: "plan.md" },
   { id: "tasks", label: "tasks.md" },
   { id: "agents", label: "AGENTS.md" },
+  { id: "prompts", label: "prompts.md" },
   { id: "design", label: "design.md" },
 ];
 
@@ -62,6 +63,8 @@ export function getMarkdownForTab(tab: FileTab, b: BlueprintBundle): string {
       return b.tasksMd;
     case "agents":
       return b.agentsMd;
+    case "prompts":
+      return b.promptsMd;
     case "design":
       return b.designMd && b.designMd.trim() ? b.designMd : DEFAULT_DESIGN_MD;
   }
@@ -187,7 +190,7 @@ export function BlueprintConsole({
             const selected = activeTab === tab.id;
             const hasImportedDesign = tab.id === "design" && stitchSummary !== null;
             return (
-              <InfoTooltip key={tab.id} text={`View ${tab.label} (Ctrl+${idx + 1})`}>
+              <InfoTooltip key={tab.id} side="bottom" text={`View ${tab.label} (Ctrl+${idx + 1})`}>
                 <button
                   role="tab"
                   type="button"
@@ -210,7 +213,7 @@ export function BlueprintConsole({
               </InfoTooltip>
             );
           })}
-          <InfoTooltip text="Open Stitch Studio prompt bundler & ZIP importer (Ctrl+6)">
+          <InfoTooltip side="bottom" text="Open Stitch Studio prompt bundler & ZIP importer (Ctrl+7)">
             <button
               role="tab"
               type="button"
@@ -229,7 +232,31 @@ export function BlueprintConsole({
         </div>
 
         <div className="flex shrink-0 items-center gap-gutter-xs">
-          <InfoTooltip text="Regenerate blueprint suite with current inputs">
+          {activeTab !== "stitch" && (
+            <InfoTooltip
+              side="bottom"
+              text={`Enhance ${activeFileName} with Gemini AI`}
+              beginnerTitle={`AI Enhance ${activeFileName}`}
+              beginnerText={`Uses Gemini to expand, tighten, and improve ${activeFileName} based on your current Project Context. You can also right-click to enhance a selected section.`}
+            >
+              <button
+                type="button"
+                disabled={isEnhancing || isGenerating}
+                onClick={() => onEnhanceSection({ text: "" })}
+                style={{
+                  backgroundImage:
+                    "linear-gradient(135deg, rgba(168, 85, 247, 0.24), rgba(124, 58, 237, 0.18))",
+                }}
+                className="inline-flex h-8 items-center gap-gutter-xs rounded-sm border border-[#C084FC]/[0.45] px-gutter-sm font-label text-label-sm font-semibold text-[#E9D5FF] shadow-[0_0_12px_rgba(168,85,247,0.28)] transition-all hover:brightness-115 disabled:opacity-50"
+              >
+                <SparkSolidIcon
+                  className={`h-3.5 w-3.5 text-[#D8B4FE] ${isEnhancing ? "animate-pulse" : ""}`}
+                />
+                <span>{isEnhancing ? "Enhancing..." : "AI Enhance"}</span>
+              </button>
+            </InfoTooltip>
+          )}
+          <InfoTooltip side="bottom" text="Regenerate blueprint suite with current inputs">
             <button
               type="button"
               disabled={isGenerating}
@@ -240,7 +267,7 @@ export function BlueprintConsole({
               <span>Regenerate</span>
             </button>
           </InfoTooltip>
-          <InfoTooltip text={`Copy ${activeFileName} (Ctrl+Shift+C)`}>
+          <InfoTooltip side="bottom" text={`Copy ${activeFileName} (Ctrl+Shift+C)`}>
             <button
               type="button"
               onClick={() => void handleCopy(activeMarkdown, activeFileName)}
@@ -250,7 +277,7 @@ export function BlueprintConsole({
               <span>{copied ? "Copied" : "Copy"}</span>
             </button>
           </InfoTooltip>
-          <InfoTooltip text="Export blueprint files to a local Windows folder (Ctrl+S)">
+          <InfoTooltip side="bottom" align="right" text="Export blueprint files to a local Windows folder (Ctrl+S)">
             <button
               type="button"
               onClick={onSaveAll}
@@ -327,7 +354,7 @@ export function BlueprintConsole({
                   <span className="w-6 shrink-0 select-none text-right text-dark-outline">
                     {String(idx + 1).padStart(2, "0")}
                   </span>
-                  <span className={`whitespace-pre-wrap break-words ${getLineClass(line)}`}>
+                  <span className={`min-w-0 flex-1 whitespace-pre-wrap break-words ${getLineClass(line)}`}>
                     {line || " "}
                   </span>
                 </div>

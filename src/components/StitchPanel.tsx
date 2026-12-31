@@ -356,7 +356,7 @@ export function StitchPanel({
               <ClockIcon className="h-3 w-3 shrink-0" />
               <span>Global Aesthetic Token Prompt</span>
             </div>
-            <p className="font-mono text-[11px] leading-[1.45] text-[#C5BBE0]">
+            <p className="whitespace-pre-wrap break-words font-mono text-[11px] leading-[1.45] text-[#C5BBE0]">
               {globalPrompt}
             </p>
           </div>
@@ -425,7 +425,7 @@ export function StitchPanel({
                     <span className="rounded-[4px] bg-[#A78BFA]/[0.14] px-[6px] py-px font-mono text-[10.5px] font-semibold text-[#C4B5FD]">
                       {String(idx + 1).padStart(2, "0")}
                     </span>
-                    <span className="truncate text-[12.5px] font-medium text-[#F5F2FF]">
+                    <span className="break-words text-[12.5px] font-medium text-[#F5F2FF]">
                       {title}
                     </span>
                   </div>
@@ -458,7 +458,7 @@ export function StitchPanel({
                 </div>
 
                 {isOpen && (
-                  <div className="pb-[11px] pl-[33px] pr-3 font-mono text-[11px] leading-[1.48] text-[#C5BBE0]">
+                  <div className="whitespace-pre-wrap break-words pb-[11px] pl-[33px] pr-3 font-mono text-[11px] leading-[1.48] text-[#C5BBE0]">
                     {body}
                   </div>
                 )}

@@ -55,8 +55,8 @@ export function RecentDraftsModal({
       aria-labelledby="recent-drafts-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
     >
-      <div className="flex w-full max-w-[560px] flex-col gap-4 rounded-[14px] border border-[#A78BFA]/25 bg-[#150F26]/95 p-6 shadow-[0_24px_60px_rgba(5,3,14,0.82)]">
-        <div className="flex items-start justify-between gap-3">
+      <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-[560px] flex-col overflow-hidden rounded-[14px] border border-[#A78BFA]/25 bg-[#150F26]/95 shadow-[0_24px_60px_rgba(5,3,14,0.82)]">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[#A78BFA]/[0.12] px-6 pb-4 pt-6">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#A78BFA]/30 bg-grape-hover text-[#DDD6FE]">
               <ClockIcon className="h-4 w-4" />
@@ -74,7 +74,7 @@ export function RecentDraftsModal({
             </div>
           </div>
 
-          <InfoTooltip text="Close drafts drawer">
+          <InfoTooltip side="bottom" align="right" text="Close drafts drawer">
             <button
               type="button"
               aria-label="Close recent drafts"
@@ -86,15 +86,16 @@ export function RecentDraftsModal({
           </InfoTooltip>
         </div>
 
+        <div className="flex min-h-0 flex-1 flex-col gap-3 px-6 py-4">
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search saved drafts by app name, OS, or language..."
-          className="h-9 rounded-[8px] border border-[#A78BFA]/25 bg-[#0F0C1B] px-3 text-[12.5px] text-[#F5F2FF] placeholder:text-[#7C729B] focus:border-electric-violet focus:outline-none"
+          className="h-9 shrink-0 rounded-[8px] border border-[#A78BFA]/25 bg-[#0F0C1B] px-3 text-[12.5px] text-[#F5F2FF] placeholder:text-[#7C729B] focus:border-electric-violet focus:outline-none"
         />
 
-        <div className="flex max-h-[52vh] flex-col gap-2 overflow-y-auto pr-1">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
           {filtered.length === 0 ? (
             <div className="rounded-[10px] border border-[#A78BFA]/15 bg-white/[0.02] p-6 text-center text-[12.5px] text-[#8479A6]">
               {drafts.length === 0
@@ -137,7 +138,7 @@ export function RecentDraftsModal({
 
                   <div className="flex shrink-0 items-center gap-1.5">
                     {draft.outputFolder && (
-                      <InfoTooltip text={`Open ${draft.outputFolder} in File Explorer`}>
+                      <InfoTooltip align="right" text={`Open ${draft.outputFolder} in File Explorer`}>
                         <button
                           type="button"
                           aria-label={`Open folder for ${draft.name}`}
@@ -149,7 +150,7 @@ export function RecentDraftsModal({
                       </InfoTooltip>
                     )}
 
-                    <InfoTooltip text="Reload this draft offline into the workspace">
+                    <InfoTooltip align="right" text="Reload this draft offline into the workspace">
                       <button
                         type="button"
                         onClick={() => {
@@ -162,7 +163,7 @@ export function RecentDraftsModal({
                       </button>
                     </InfoTooltip>
 
-                    <InfoTooltip text="Delete draft from local app_data_dir store">
+                    <InfoTooltip align="right" text="Delete draft from local app_data_dir store">
                       <button
                         type="button"
                         onClick={() => onDeleteDraft(draft.id)}
@@ -176,6 +177,7 @@ export function RecentDraftsModal({
               );
             })
           )}
+        </div>
         </div>
       </div>
     </div>

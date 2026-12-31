@@ -58,8 +58,8 @@ export function ComplexityTierModal({
       aria-labelledby="tier-help-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
     >
-      <div className="flex w-full max-w-[680px] flex-col gap-4 rounded-[14px] border border-[#A78BFA]/25 bg-[#150F26]/95 p-6 shadow-[0_24px_60px_rgba(5,3,14,0.82)]">
-        <div className="flex items-start justify-between gap-3">
+      <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-[680px] flex-col overflow-hidden rounded-[14px] border border-[#A78BFA]/25 bg-[#150F26]/95 shadow-[0_24px_60px_rgba(5,3,14,0.82)]">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[#A78BFA]/[0.12] px-6 pb-4 pt-6">
           <div>
             <h2 id="tier-help-title" className="font-headline text-[18px] font-semibold text-[#F5F2FF]">
               Complexity Tier Comparison
@@ -68,7 +68,7 @@ export function ComplexityTierModal({
               Choose how much architectural detail Gemini includes in your blueprints.
             </p>
           </div>
-          <InfoTooltip text="Close comparison">
+          <InfoTooltip side="bottom" align="right" text="Close comparison">
             <button
               type="button"
               aria-label="Close complexity tier comparison"
@@ -80,7 +80,7 @@ export function ComplexityTierModal({
           </InfoTooltip>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto px-6 py-5 md:grid-cols-3">
           {TIER_DETAILS.map((item) => {
             const active = currentTier === item.tier;
             return (

@@ -1,5 +1,38 @@
 import { extractMentionedLanguages } from "./stackMeta.ts";
-import type { ExpandableField, FieldDiff, ProjectContext } from "../types/promptforge.ts";
+import type {
+  BlueprintBundle,
+  ExpandableField,
+  FieldDiff,
+  ProjectContext,
+} from "../types/promptforge.ts";
+
+const STALE_SYNC_HEADING = "## [STALE DESIGN SYNC WARNING]";
+
+function applySyncedStaleWarning(currentDoc: string, syncedDoc: string): string {
+  const currentIdx = currentDoc.indexOf(STALE_SYNC_HEADING);
+  const base =
+    currentIdx === -1 ? currentDoc.trimEnd() : currentDoc.slice(0, currentIdx).trimEnd();
+  const syncedIdx = syncedDoc.indexOf(STALE_SYNC_HEADING);
+  if (syncedIdx === -1) {
+    return base;
+  }
+  const warningBlock = syncedDoc.slice(syncedIdx).trim();
+  return `${base}\n\n${warningBlock}`;
+}
+
+export function mergeSyncedDesignState(
+  latest: BlueprintBundle,
+  synced: BlueprintBundle
+): BlueprintBundle {
+  return {
+    ...latest,
+    specMd: applySyncedStaleWarning(latest.specMd, synced.specMd),
+    planMd: applySyncedStaleWarning(latest.planMd, synced.planMd),
+    agentsMd: applySyncedStaleWarning(latest.agentsMd, synced.agentsMd),
+    stitchGlobalPrompt: synced.stitchGlobalPrompt,
+    stitchScreenPrompts: synced.stitchScreenPrompts,
+  };
+}
 
 export type PendingDiffMap = Partial<Record<ExpandableField, FieldDiff>>;
 

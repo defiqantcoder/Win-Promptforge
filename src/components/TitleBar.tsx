@@ -528,7 +528,7 @@ export function TitleBar({
                         <SparkIcon className="h-3.5 w-3.5 shrink-0 text-[#A99CD0] group-hover/item:text-[#A78BFA]" />
                         <span className="truncate">Stitch Studio</span>
                       </span>
-                      <span className={SHORTCUT_CLASS}>Ctrl+6</span>
+                      <span className={SHORTCUT_CLASS}>Ctrl+7</span>
                     </button>
 
                     <button

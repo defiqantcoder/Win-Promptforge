@@ -13,7 +13,7 @@ use tokio::sync::Mutex;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-use crate::commands::gemini_cmd::{BlueprintBundle, ProjectContext};
+use crate::commands::gemini_cmd::{validate_bundle_for_export, BlueprintBundle, ProjectContext};
 use crate::commands::stitch_zip_cmd::StitchZipSummary;
 
 /// Maximum number of local drafts persisted under `app_data_dir`.
@@ -193,6 +193,7 @@ fn build_exportable_entries(
         ("plan.md", bundle.plan_md.clone()),
         ("tasks.md", bundle.tasks_md.clone()),
         ("AGENTS.md", bundle.agents_md.clone()),
+        ("prompts.md", bundle.prompts_md.clone()),
     ];
     if let Some(design) = bundle.design_md.as_deref().filter(|d| !d.trim().is_empty()) {
         all_available.push(("design.md", design.to_string()));
@@ -211,6 +212,7 @@ fn build_exportable_entries(
         "plan.md",
         "tasks.md",
         "AGENTS.md",
+        "prompts.md",
         "design.md",
         "stitch-prompt.txt",
     ]
@@ -261,6 +263,24 @@ pub struct SaveBlueprintsResult {
     pub first_file_path: Option<String>,
 }
 
+fn enforce_pre_export_gate(bundle: &BlueprintBundle) -> Result<(), String> {
+    let validation = validate_bundle_for_export(bundle);
+    if validation.passed {
+        return Ok(());
+    }
+    let summary = validation
+        .diagnostics
+        .iter()
+        .take(3)
+        .map(|d| format!("[{}] {}", d.file, d.message))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    Err(format!(
+        "Pre-export validation blocked export ({} issue(s)): {summary}",
+        validation.blocking_count
+    ))
+}
+
 #[tauri::command]
 pub async fn save_all_blueprints(
     request: SaveBlueprintsRequest,
@@ -269,6 +289,8 @@ pub async fn save_all_blueprints(
     if base.is_empty() || base.bytes().any(|b| b == 0) {
         return Err("Please choose a valid output folder before saving blueprints.".to_string());
     }
+
+    enforce_pre_export_gate(&request.bundle)?;
 
     let entries =
         build_exportable_entries(&request.bundle, request.selected_files.as_deref())?;
@@ -334,6 +356,7 @@ pub async fn export_blueprints_zip(
     } else {
         format!("{trimmed}.zip")
     };
+    enforce_pre_export_gate(&bundle)?;
     let entries = build_exportable_entries(&bundle, selected_files.as_deref())?;
     let out_path = PathBuf::from(&final_path);
 
@@ -675,6 +698,7 @@ mod tests {
             plan_md: "# Plan".to_string(),
             tasks_md: "# Tasks".to_string(),
             agents_md: "# Agents".to_string(),
+            prompts_md: "# Prompts".to_string(),
             design_md: Some("# Design".to_string()),
             stitch_global_prompt: "Purple Glass".to_string(),
             stitch_screen_prompts: vec!["Main — Shell".to_string()],
@@ -738,5 +762,54 @@ mod tests {
         assert_eq!(recovered.len(), MAX_SAVED_DRAFTS);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_drafts_without_prompts_md_load_and_prompts_md_exports() {
+        let dir = std::env::temp_dir().join(format!(
+            "pf_legacy_prompts_test_{}_{}",
+            std::process::id(),
+            now_epoch_ms()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+
+        let legacy_store = serde_json::json!({
+            "version": 1,
+            "drafts": [{
+                "id": "legacy-1",
+                "name": "Legacy App",
+                "updatedAtMs": 1_700_000_000_000u64,
+                "outputFolder": null,
+                "context": sample_context("Legacy App"),
+                "blueprints": {
+                    "specMd": "# Spec",
+                    "planMd": "# Plan",
+                    "tasksMd": "# Tasks",
+                    "agentsMd": "# Agents",
+                    "designMd": "# Design",
+                    "stitchGlobalPrompt": "Purple Glass",
+                    "stitchScreenPrompts": ["Main — Shell"]
+                },
+                "stitchSummary": null
+            }]
+        });
+        fs::write(
+            dir.join(DRAFTS_FILE_NAME),
+            serde_json::to_vec_pretty(&legacy_store).unwrap(),
+        )
+        .unwrap();
+
+        let loaded = load_drafts_in_dir(&dir);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].blueprints.prompts_md, "");
+
+        let _ = fs::remove_dir_all(&dir);
+
+        let bundle = sample_bundle();
+        let all_entries = build_exportable_entries(&bundle, None).unwrap();
+        assert!(all_entries.iter().any(|(name, _)| name == "prompts.md"));
+
+        let selected = build_exportable_entries(&bundle, Some(&["prompts.md".to_string()])).unwrap();
+        assert_eq!(selected, vec![("prompts.md".to_string(), "# Prompts".to_string())]);
     }
 }
